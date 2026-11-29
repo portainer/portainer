@@ -668,3 +668,65 @@ func TestStackUpdate_RejectsStackAlreadyDeploying(t *testing.T) {
 
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
+
+func Test_updateStack_postDeploy_StackFile(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	const (
+		initialContent = "version: '3'\nservices:\n  web:\n    image: nginx:v1"
+		updatedContent = "version: '3'\nservices:\n  web:\n    image: nginx:v2"
+	)
+
+	tests := []struct {
+		name        string
+		stackType   portainer.StackType
+		deployErr   error
+		wantContent string
+	}{
+		{"compose deploy succeeds: keeps the new file", portainer.DockerComposeStack, nil, updatedContent},
+		{"compose deploy fails: restores the old file", portainer.DockerComposeStack, errors.New("deployment failed"), initialContent},
+		{"swarm deploy succeeds: keeps the new file", portainer.DockerSwarmStack, nil, updatedContent},
+		{"swarm deploy fails: keeps the new file", portainer.DockerSwarmStack, errors.New("deployment failed: task: non-zero exit (137)"), updatedContent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stack := &portainer.Stack{
+				ID:         1,
+				Name:       "test-stack-post-deploy",
+				EntryPoint: "docker-compose.yml",
+				Type:       tt.stackType,
+			}
+
+			var setup *updateStackInTxTestSetup
+			if tt.stackType == portainer.DockerSwarmStack {
+				setup = setupUpdateStackInTxTest(t, stack, &updateSwarmStackPayload{StackFileContent: updatedContent})
+				setup.handler.SwarmStackManager = swarmStackManager{}
+			} else {
+				setup = setupUpdateStackInTxTest(t, stack, &updateComposeStackPayload{StackFileContent: updatedContent})
+			}
+
+			var postDeploy postDeployFunc
+			err := setup.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+				var handlerErr *httperror.HandlerError
+				_, _, postDeploy, handlerErr = setup.handler.updateStackInTx(tx, setup.req, setup.stack.ID, setup.endpoint.ID)
+				if handlerErr != nil {
+					return handlerErr
+				}
+				return nil
+			})
+			require.NoError(t, err)
+
+			postDeploy(t.Context(), tt.deployErr)
+
+			content, err := setup.fileService.GetFileContent(stack.ProjectPath, stack.EntryPoint)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantContent, string(content))
+
+			assert.NoFileExists(t, filesystem.JoinPaths(stack.ProjectPath, stack.EntryPoint+".bak"), "the stack file backup should be removed")
+		})
+	}
+}
