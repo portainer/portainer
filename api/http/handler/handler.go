@@ -6,6 +6,7 @@ import (
 
 	"github.com/portainer/portainer/api/http/handler/auth"
 	"github.com/portainer/portainer/api/http/handler/backup"
+	"github.com/portainer/portainer/api/http/handler/cloudflare"
 	"github.com/portainer/portainer/api/http/handler/customtemplates"
 	"github.com/portainer/portainer/api/http/handler/docker"
 	"github.com/portainer/portainer/api/http/handler/edgegroups"
@@ -43,6 +44,7 @@ import (
 type Handler struct {
 	AuthHandler            *auth.Handler
 	BackupHandler          *backup.Handler
+	CloudflareHandler      *cloudflare.Handler
 	CustomTemplatesHandler *customtemplates.Handler
 	DockerHandler          *docker.Handler
 	EdgeGroupsHandler      *edgegroups.Handler
@@ -212,6 +214,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.StripPrefix("/api", h.BackupHandler).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/restore"):
 		http.StripPrefix("/api", h.BackupHandler).ServeHTTP(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/cloudflare"):
+		http.StripPrefix("/api", h.CloudflareHandler).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/custom_templates"):
 		http.StripPrefix("/api", h.CustomTemplatesHandler).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/edge_stacks"):

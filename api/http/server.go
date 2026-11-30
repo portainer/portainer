@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler"
 	"github.com/portainer/portainer/api/http/handler/auth"
 	"github.com/portainer/portainer/api/http/handler/backup"
+	cloudflarehandler "github.com/portainer/portainer/api/http/handler/cloudflare"
 	"github.com/portainer/portainer/api/http/handler/customtemplates"
 	dockerhandler "github.com/portainer/portainer/api/http/handler/docker"
 	"github.com/portainer/portainer/api/http/handler/edgegroups"
@@ -240,6 +241,8 @@ func (server *Server) Start(ctx context.Context) error {
 	settingsHandler.SnapshotService = server.SnapshotService
 	settingsHandler.SetupTokenRequired = server.SetupToken != ""
 
+	var cloudflareHandler = cloudflarehandler.NewHandler(requestBouncer, server.DataStore, server.DockerClientFactory)
+
 	var sslHandler = sslhandler.NewHandler(requestBouncer)
 	sslHandler.SSLService = server.SSLService
 
@@ -307,6 +310,7 @@ func (server *Server) Start(ctx context.Context) error {
 		RoleHandler:            roleHandler,
 		AuthHandler:            authHandler,
 		BackupHandler:          backupHandler,
+		CloudflareHandler:      cloudflareHandler,
 		CustomTemplatesHandler: customTemplatesHandler,
 		DockerHandler:          dockerHandler,
 		EdgeGroupsHandler:      edgeGroupsHandler,

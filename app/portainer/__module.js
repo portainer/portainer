@@ -413,6 +413,19 @@ angular
         },
       };
 
+      var cloudflareRoutes = {
+        name: 'portainer.cloudflare',
+        url: '/cloudflare',
+        views: {
+          'content@': {
+            component: 'cloudflareRoutesView',
+          },
+        },
+        data: {
+          access: AccessHeaders.Admin,
+        },
+      };
+
       var settingsAuthentication = {
         name: 'portainer.settings.authentication',
         url: '/auth',
@@ -505,6 +518,7 @@ angular
       $stateRegistryProvider.register(initAdmin);
       $stateRegistryProvider.register(initEdge);
       $stateRegistryProvider.register(settings);
+      $stateRegistryProvider.register(cloudflareRoutes);
       $stateRegistryProvider.register(settingsAuthentication);
       $stateRegistryProvider.register(settingsEdgeCompute);
       $stateRegistryProvider.register(tags);

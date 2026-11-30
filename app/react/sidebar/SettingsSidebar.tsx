@@ -6,6 +6,7 @@ import {
   Radio,
   FileText,
   Bell,
+  Cloud,
 } from 'lucide-react';
 
 import { usePublicSettings } from '@/react/portainer/settings/queries';
@@ -166,6 +167,14 @@ export function SettingsSidebar({
         label="Notifications"
         data-cy="portainerSidebar-notifications"
       />
+      {isPureAdmin && (
+        <SidebarItem
+          to="portainer.cloudflare"
+          icon={Cloud}
+          label="Cloudflare Tunnel"
+          data-cy="portainerSidebar-cloudflare"
+        />
+      )}
       {isPureAdmin && (
         <SidebarParent
           to="portainer.settings"
