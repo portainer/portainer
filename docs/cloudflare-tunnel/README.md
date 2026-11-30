@@ -1,218 +1,105 @@
-# Configurando o Cloudflare Tunnel (Zero Trust) no Portainer
+# Cloudflare Tunnel (Zero Trust)
 
-Este guia mostra onde obter, no painel da Cloudflare, cada valor pedido na seção
-**Cloudflare Tunnel (Zero Trust)** das configurações do Portainer, e como subir o
-conector `cloudflared` no ambiente.
+Publish containers on subdomains of a Cloudflare zone, without opening ports
+on the host. Portainer creates the tunnel, starts the `cloudflared`
+connector and manages the hostnames (tunnel ingress rules and DNS records).
 
-![Formulário do Portainer](images/01-portainer-formulario.png)
-
-## Resumo: onde fica cada campo
-
-| Campo no Portainer           | Onde obter na Cloudflare                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| **API token**                | Perfil > **Tokens de API** > Criar token (permissões na [seção 3](#3-api-token)) |
-| **Account ID**               | URL do painel (`dash.cloudflare.com/<ACCOUNT_ID>/...`) ou bloco **API** da Visão geral do domínio |
-| **Tunnel ID**                | **Rede > Túneis** > Criar túnel > campo **ID do túnel**                         |
-| **Zone ID**                  | **Domínios** > menu `⋯` do domínio > **Copiar ID da zona**                      |
-| **cloudflared container name** | Nome que você deu ao container do `cloudflared` no `docker run`              |
-
-> Os valores reais foram cobertos por tarjas cinzas nas imagens deste guia.
-
----
-
-## 1. Account ID
-
-O Account ID é um hash de 32 caracteres. Há duas formas simples de obtê-lo:
-
-- **Pela URL**: com qualquer página da conta aberta, a URL tem o formato
-  `https://dash.cloudflare.com/<ACCOUNT_ID>/...`. O primeiro trecho depois do domínio é o Account ID.
-- **Pela Visão geral do domínio**: em **Domínios**, clique no domínio e role a
-  **Visão geral** até o bloco **API**, na coluna da direita. Lá aparecem o **ID da conta** e o **ID da zona**.
-
-## 2. Zone ID
-
-1. No menu lateral, abra **Domínios > Visão geral**.
-2. Na linha do domínio, clique no menu `⋯` (à direita).
-3. Clique em **Copiar ID da zona**.
-
-![Copiar ID da zona](images/07-zone-id.png)
-
-## 3. API token
-
-O token precisa de **exatamente duas políticas**:
-
-| Política | Recurso                         | Permissão                          |
-| -------- | ------------------------------- | ---------------------------------- |
-| Conta    | A sua conta                     | **Cloudflare Tunnel**: Editar      |
-| Zona     | **Zona específica** > seu domínio | **DNS**: Editar (e **Zona**: Lido, opcional) |
-
-### 3.1 Abrir a criação de token
-
-1. Clique no ícone do usuário (canto superior direito) > **Perfil**.
-2. Vá em **Credenciais de API > Tokens de API** > **Criar token**.
-
-![Lista de tokens de API](images/11-token-lista.png)
-
-3. Dê um nome (ex.: `key portainer`) e, em **Políticas**, escolha **Começar do zero** (*Custom*).
-   Não use o modelo pronto "Editar DNS de zona": ele não inclui a permissão de túnel.
-
-![Criar token](images/02-token-criar.png)
-
-### 3.2 Política de conta: Cloudflare Tunnel
-
-1. Escolha **Começar com uma política de conta**.
-2. Em **Incluir**, troque "Todas as contas" pela **sua conta**.
-3. Pesquise `tunnel` e marque **Cloudflare Tunnel > Editar** (o **Lido** é marcado junto).
-4. Deixe **Diretório de conectividade** desmarcado.
-
-![Política de conta com Cloudflare Tunnel](images/03-token-politica-conta.png)
-
-Sem usar a pesquisa, a permissão fica no grupo **Cloudflare One / Zero Trust** (contador `2/74`
-quando marcada), na linha **Cloudflare Tunnel**:
-
-![Grupo Cloudflare One / Zero Trust](images/13-token-conta-zero-trust.png)
-
-![Linha Cloudflare Tunnel marcada](images/14-token-cloudflare-tunnel.png)
-
-> **Cuidado:** o grupo **DNS e zonas** que aparece *dentro da política de conta* contém permissões
-> de nível de conta (ex.: *Account DNS Settings*). Não é ali que se marca o DNS do domínio.
-
-### 3.3 Política de zona: DNS
-
-1. Feche o bloco da política de conta pelo **X** do título (não pela lixeira, e não pelo X dentro do campo da conta).
-2. Clique em **Adicionar nova política** > **Adicionar nova política de zona**.
-
-![Adicionar nova política de zona](images/04-token-adicionar-politica-zona.png)
-
-3. Em **Incluir**, troque "Todas as zonas" por **Zona específica** e selecione o seu domínio.
-
-![Selecionar zona específica](images/05-token-zona-especifica.png)
-
-4. Em **DNS e zonas**, marque somente:
-   - **DNS**: Lido + **Editar**
-   - **Zona**: Lido (opcional, ajuda na validação)
-
-   O contador deve ficar em **3/12**. Não use "Selecionar tudo": isso dá ao token
-   controle total sobre a zona (inclusive apagá-la).
-
-![Permissões da política de zona](images/06-token-permissoes-zona.png)
-
-### 3.4 Finalizar
-
-Com os blocos fechados, a lista de políticas deve ficar assim:
-
-![Políticas finais do token](images/12-token-politicas-final.png)
-
-1. Clique em **Continuar até o resumo**. O resumo deve mostrar **dois blocos**:
-   - **Conta**: Cloudflare Tunnel Write / Read
-   - **Zona `<seu domínio>`**: DNS Write / Read (+ Zone Read)
-2. (Recomendado) Em **Expiração do token**, prefira **1 ano** em vez de "Sem expiração".
-3. (Opcional) Em **Filtragem de endereço IP do cliente**, restrinja ao IP público do servidor do Portainer.
-4. Clique em **Criar token** e **copie o valor imediatamente**: ele só é exibido uma vez.
-
-> Se o token já existe e só falta a política de zona, edite-o em **Tokens de API > `⋯` > Editar**.
-> O valor do token não muda.
-
-## 4. Tunnel ID e conector `cloudflared`
-
-Crie um **túnel dedicado** ao Portainer. Não reaproveite um túnel que já publica outros
-serviços: o Portainer gerencia as rotas (*public hostnames*) do túnel informado e pode
-sobrescrever as rotas existentes.
-
-1. No menu lateral, vá em **Rede > Túneis** > **Criar túnel** > **Cloudflared**.
-2. Preencha **Nome do túnel** (ex.: `portainer`). O texto cinza no campo é apenas exemplo.
-3. Copie o **ID do túnel**: é o valor do campo **Tunnel ID** no Portainer.
-4. Em **Sistema operacional**, escolha **Docker** e copie o comando de **Run tunnel with Docker**.
-   O valor depois de `--token` é o *token do túnel* (diferente do API token).
-
-![Criar túnel](images/08-tunel-criar.png)
-
-5. No host do ambiente Docker gerenciado pelo Portainer, crie uma rede definida pelo usuário
-   e suba o conector com um nome fixo:
-
-```bash
-docker network create cloudflared-net
+```
+visitor → Cloudflare ⇄ (outbound connection) ⇄ cloudflared-portainer → my-app:8080
 ```
 
-```bash
-docker run -d --name cloudflared-portainer --restart unless-stopped --network cloudflared-net cloudflare/cloudflared:latest tunnel --no-autoupdate run --token <TUNNEL_TOKEN>
-```
+## Requirements
 
-6. Aguarde o **Status da conexão** ficar conectado e clique em **Continuar**.
-   Não é preciso cadastrar rotas: o Portainer cria as rotas.
+- A domain (zone) managed by Cloudflare.
+- An API token with exactly two policies:
 
-Na página do túnel, o status deve aparecer como **Íntegro**, com 1 réplica ativa e 0 rotas:
+| Policy  | Include                       | Permissions                      |
+| ------- | ----------------------------- | -------------------------------- |
+| Account | your account                  | **Cloudflare Tunnel: Edit**      |
+| Zone    | **Specific zone** > your zone | **DNS: Edit** and **Zone: Read** |
 
-![Túnel conectado](images/09-tunel-conectado.png)
+> The DNS permission only exists in the **Zone** policy. Checking DNS inside
+> the account policy is not enough and makes the validation fail with error 9109.
 
-Para conferir pelo terminal, os logs devem mostrar `Registered tunnel connection`:
+![Final token policies](images/12-token-politicas-final.png)
 
-```bash
-docker logs cloudflared-portainer
-```
+## Setup
 
-Os containers que você quiser publicar precisam estar na mesma rede do conector. O Portainer
-faz isso sozinho ao publicar (seção 7), mas também é possível conectar manualmente:
+1. **Account ID and Zone ID**: in the Cloudflare dashboard, open
+   **Domains**, click the domain and copy both IDs from the **API** block of
+   the overview page. The Zone ID is also available from the `⋯` menu of
+   the domain (**Copy zone ID**).
 
-```bash
-docker network connect cloudflared-net <container>
-```
+   ![Copy zone ID](images/07-zone-id.png)
 
-## 5. cloudflared container name
+2. **API token**: **Profile > API Tokens > Create token > Create custom
+   token**, with the two policies above. Copy the value, it is only shown
+   once.
 
-Informe o mesmo valor usado em `--name` no `docker run` (no exemplo, `cloudflared-portainer`).
-O valor padrão `cloudflared` só funciona se o container tiver exatamente esse nome.
+3. **Save**: in Portainer, go to **Settings > Cloudflare Tunnel (Zero
+   Trust)**, fill in the token, Account ID and Zone ID, leave **Tunnel ID**
+   empty and click **Save and validate**. Portainer checks the token, the
+   zone and its DNS records, then creates a remotely-managed tunnel named
+   `portainer`.
 
-## 6. Preencher o Portainer
+   To reuse an existing tunnel instead, paste its ID. It must be remotely
+   managed (created from the dashboard, not with
+   `cloudflared tunnel create`).
 
-Em **Settings**, na seção **Cloudflare Tunnel (Zero Trust)**, preencha:
+4. **Start the connector**: in the **Tunnel connector** block, pick the
+   Docker environment and click **Start connector**. Portainer pulls
+   `cloudflare/cloudflared`, creates the `cloudflared-net` network and starts
+   the `cloudflared-portainer` container with the tunnel token. The status
+   switches to **Connected** within a few seconds.
 
-- **API token**: token criado na seção 3
-- **Account ID**: seção 1
-- **Tunnel ID**: seção 4
-- **Zone ID**: seção 2
-- **cloudflared container name**: seção 5
+   ![Tunnel healthy in Cloudflare](images/09-tunel-conectado.png)
 
-Clique em **Save and validate**.
+## Publishing
 
-## 7. Publicar um container
+- **From a container**: open the container details page and use the
+  **Cloudflare Tunnel** block (subdomain, port inside the container, http or
+  https). With **Join "cloudflared-portainer" to this container's network**
+  enabled, Portainer makes sure the connector and the container share a
+  user-defined network: it joins the connector to the container network, or
+  the container to `cloudflared-net` when the container is only on the
+  default bridge network.
+- **From the Cloudflare Tunnel page** (**Administration > Cloudflare
+  Tunnel**): shows every hostname → tunnel → destination with the container
+  status. Click a route to change its destination or remove it. **New route**
+  accepts a container and port, or a custom destination reachable from the
+  connector (`http://192.168.0.10:3000`, `https://…`, `tcp://`, `ssh://`,
+  `rdp://`). For HTTPS origins with a self-signed certificate, enable
+  **Ignore the destination certificate** (`noTLSVerify`).
 
-Depois de salvar, a página do túnel na Cloudflare mostra **Rotas: 0**. Isso é esperado:
-o Portainer só cria uma rota quando um container é publicado.
+Removing a route deletes its ingress rule and the CNAME record pointing to
+the tunnel. Records that point elsewhere are never modified.
 
-1. No Portainer, abra **Containers** e clique no container que você quer expor.
-2. Na página de detalhes, localize o bloco **Cloudflare Tunnel** e preencha:
-   - **Subdomain**: ex. `meuapp`, que vira `meuapp.<seu-dominio>`
-   - **Container port** e o protocolo (`http` ou `https`)
-   - Mantenha ligado **Join "&lt;cloudflared container&gt;" to this container's network**: o Portainer
-     conecta o `cloudflared` à rede do container, sem precisar de `docker network connect`.
-3. Clique em **Publish on Cloudflare**.
+## Limitations
 
-O hostname aparece na tabela **Public hostname** do bloco. Na Cloudflare, o túnel passa a mostrar
-**Rotas: 1** e surge um registro DNS do tipo **Túnel** para `meuapp.<seu-dominio>`.
+- One tunnel per Portainer instance. With several agent environments, only
+  the host running the connector can be published by container name; other
+  hosts can be published with a custom `http://<host-ip>:<port>` route if the
+  connector host can reach them.
+- Containers using `network_mode: host` cannot be published by name.
+- A container recreated outside Portainer (for example by
+  `docker compose up`) loses networks added at runtime. Declare the network
+  in the compose file to make it permanent:
 
-Para despublicar, clique em **Remove** na linha do hostname: o Portainer remove a rota do túnel e
-apaga o registro DNS.
+  ```yaml
+  services:
+    app:
+      networks: [default, cloudflared-net]
 
-## Problemas comuns
+  networks:
+    cloudflared-net:
+      external: true
+  ```
 
-### `Unauthorized to access requested resource (code 9109)`
+## Troubleshooting
 
-![Erro 9109 no Portainer](images/10-portainer-erro-9109.png)
-
-O token não tem a permissão necessária. Normalmente falta a **política de zona com DNS: Editar**
-(seção 3.3), ou a zona selecionada não é a do **Zone ID** informado. Edite o token, confira o
-resumo com os dois blocos e clique em **Save and validate** de novo.
-
-### Container do `cloudflared` não encontrado
-
-O campo **cloudflared container name** não bate com o nome do container. Confira com:
-
-```bash
-docker ps --filter ancestor=cloudflare/cloudflared --format '{{.Names}}'
-```
-
-### Token do túnel exposto
-
-Se o token do túnel vazar, na página do túnel use **Atualizar token > Rotacionar token**
-e recrie o container `cloudflared` com o novo token.
+| Error                                                                                          | Cause and fix                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Unauthorized to access requested resource (code 9109)` or `Authentication error (code 10000)` | The token lacks a permission, usually the **Zone** policy with **DNS: Edit**, or the zone in the token is not the one of the Zone ID. Edit the token (its value does not change) and save again. |
+| Tunnel name already exists                                                                     | A tunnel named `portainer` already exists in the account. Paste its ID in **Tunnel ID**, or delete the old tunnel.                                                                               |
+| Status stays **Waiting for connector** or **Down**                                             | Click **Recreate connector** and check the logs of `cloudflared-portainer` (`Registered tunnel connection`). The host needs outbound access to port 7844.                                        |
+| `502 Bad Gateway` on the hostname                                                              | The connector cannot reach the destination: check the port (the one inside the container, not the published one) and the network.                                                                |

@@ -24,16 +24,16 @@ const HEALTH_DOT: Record<TargetHealth, string> = {
 };
 
 const HEALTH_LABEL: Record<TargetHealth, string> = {
-  up: 'Container rodando',
-  down: 'Container parado',
-  unknown: 'Serviço personalizado ou fora deste ambiente',
+  up: 'Container running',
+  down: 'Container stopped',
+  unknown: 'Custom service or outside this environment',
 };
 
 const TUNNEL_LABELS: Record<TunnelStatus['Status'], string> = {
-  healthy: 'Conectado',
-  degraded: 'Instável',
-  down: 'Desconectado',
-  inactive: 'Aguardando conector',
+  healthy: 'Connected',
+  degraded: 'Degraded',
+  down: 'Down',
+  inactive: 'Waiting for connector',
 };
 
 interface Props {
@@ -52,8 +52,7 @@ export function RoutesDiagram({ routes, containers, tunnel }: Props) {
   if (routes.length === 0) {
     return (
       <p className="text-muted !mb-0 text-sm">
-        Nenhum endereço publicado ainda. Crie uma rota abaixo para ver o fluxo
-        aqui.
+        No hostname published yet. Create a route to see the flow here.
       </p>
     );
   }
@@ -65,7 +64,7 @@ export function RoutesDiagram({ routes, containers, tunnel }: Props) {
       <div className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="inline-flex items-center gap-1.5">
           <Cloud className="h-3.5 w-3.5" />
-          Túnel{' '}
+          Tunnel{' '}
           <b className="text-[color:var(--text-body-color)]">
             {tunnel?.Name ?? '...'}
           </b>
@@ -77,12 +76,12 @@ export function RoutesDiagram({ routes, containers, tunnel }: Props) {
               tunnelHealthy ? 'bg-success-7' : 'bg-error-7'
             )}
           />
-          {tunnel ? TUNNEL_LABELS[tunnel.Status] : 'carregando...'}
+          {tunnel ? TUNNEL_LABELS[tunnel.Status] : 'loading...'}
         </span>
         <span>
-          {routes.length} {routes.length === 1 ? 'rota' : 'rotas'}
+          {routes.length} {routes.length === 1 ? 'route' : 'routes'}
         </span>
-        <span className="opacity-70">Clique numa rota para editar</span>
+        <span className="opacity-70">Click a route to edit it</span>
       </div>
 
       <ul className="!m-0 list-none space-y-1.5 !p-0">
@@ -179,7 +178,7 @@ function FlowRow({
             <TargetIcon className="h-4 w-4 flex-none opacity-60" />
             <span className="min-w-0">
               <span className="block truncate text-sm">
-                {target.kind === 'container' ? target.name : 'Personalizado'}
+                {target.kind === 'container' ? target.name : 'Custom'}
               </span>
               <span className="text-muted block truncate text-xs">
                 {route.Service}
@@ -201,8 +200,8 @@ function FlowRow({
             target="_blank"
             rel="noopener noreferrer"
             className="rounded p-1 opacity-60 hover:opacity-100"
-            title={`Abrir https://${route.Hostname}`}
-            aria-label={`Abrir ${route.Hostname}`}
+            title={`Open https://${route.Hostname}`}
+            aria-label={`Open ${route.Hostname}`}
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </a>

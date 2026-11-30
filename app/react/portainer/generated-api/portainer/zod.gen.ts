@@ -57,6 +57,61 @@ export const zBuildRuntimeInfo = z.object({
   Env: z.array(z.string()).optional(),
 });
 
+export const zCloudflareRoute = z.object({
+  Hostname: z.string().optional(),
+  NoTLSVerify: z.boolean().optional(),
+  Service: z.string().optional(),
+});
+
+export const zCloudflareConnectorStartPayload = z.object({
+  EndpointID: z.int().optional(),
+  Replace: z.boolean().optional(),
+});
+
+export const zCloudflareConnectorStartResponse = z.object({
+  ContainerID: z.string().optional(),
+  ContainerName: z.string().optional(),
+  Network: z.string().optional(),
+});
+
+export const zCloudflareRouteCreatePayload = z.object({
+  NoTLSVerify: z.boolean().optional(),
+  Service: z.string().optional(),
+  Subdomain: z.string().optional(),
+});
+
+export const zCloudflareRouteUpdatePayload = z.object({
+  Hostname: z.string().optional(),
+  NoTLSVerify: z.boolean().optional(),
+  Service: z.string().optional(),
+});
+
+export const zCloudflareSettingsResponse = z.object({
+  AccountID: z.string().optional(),
+  CloudflaredContainer: z.string().optional(),
+  Configured: z.boolean().optional(),
+  HasToken: z.boolean().optional(),
+  TunnelID: z.string().optional(),
+  TunnelName: z.string().optional(),
+  ZoneID: z.string().optional(),
+  ZoneName: z.string().optional(),
+});
+
+export const zCloudflareSettingsUpdatePayload = z.object({
+  APIToken: z.string().optional(),
+  AccountID: z.string().optional(),
+  TunnelID: z.string().optional(),
+  TunnelName: z.string().optional(),
+  ZoneID: z.string().optional(),
+});
+
+export const zCloudflareTunnelStatusResponse = z.object({
+  Connections: z.int().optional(),
+  ID: z.string().optional(),
+  Name: z.string().optional(),
+  Status: z.string().optional(),
+});
+
 export const zContainersContainerGpusResponse = z.object({
   gpus: z.string().optional(),
 });
@@ -4558,6 +4613,71 @@ export const zValidateOAuthResponse = zAuthAuthenticateResponse;
  * An object contains the password to encrypt the backup with
  */
 export const zBackupBody = zBackupBackupPayload;
+
+/**
+ * Target environment
+ */
+export const zCloudflareConnectorStartBody = zCloudflareConnectorStartPayload;
+
+/**
+ * Success
+ */
+export const zCloudflareConnectorStartResponse2 =
+  zCloudflareConnectorStartResponse;
+
+export const zCloudflareRouteDeleteQuery = z.object({
+  hostname: z.string(),
+});
+
+/**
+ * Success
+ */
+export const zCloudflareRouteDeleteResponse = z.void();
+
+/**
+ * Success
+ */
+export const zCloudflareRouteListResponse = z.array(zCloudflareRoute);
+
+/**
+ * Route
+ */
+export const zCloudflareRouteCreateBody = zCloudflareRouteCreatePayload;
+
+/**
+ * Success
+ */
+export const zCloudflareRouteCreateResponse = zCloudflareRoute;
+
+/**
+ * Route
+ */
+export const zCloudflareRouteUpdateBody = zCloudflareRouteUpdatePayload;
+
+/**
+ * Success
+ */
+export const zCloudflareRouteUpdateResponse = zCloudflareRoute;
+
+/**
+ * Success
+ */
+export const zCloudflareSettingsInspectResponse = zCloudflareSettingsResponse;
+
+/**
+ * Cloudflare settings
+ */
+export const zCloudflareSettingsUpdateBody = zCloudflareSettingsUpdatePayload;
+
+/**
+ * Success
+ */
+export const zCloudflareSettingsUpdateResponse = zCloudflareSettingsResponse;
+
+/**
+ * Success
+ */
+export const zCloudflareTunnelStatusResponse2 = zCloudflareTunnelStatusResponse;
 
 export const zCustomTemplateListQuery = z.object({
   type: z.array(z.union([z.literal(1), z.literal(2), z.literal(3)])),

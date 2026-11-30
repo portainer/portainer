@@ -124,8 +124,8 @@ export function CreateRouteForm({
             });
           if (network) {
             notifySuccess(
-              'Rede conectada',
-              `${joinedContainer} conectado a ${network}`
+              'Network joined',
+              `${joinedContainer} connected to ${network}`
             );
           }
         } catch {
@@ -143,7 +143,7 @@ export function CreateRouteForm({
       },
       {
         onSuccess(route) {
-          notifySuccess('Publicado', `https://${route.Hostname}`);
+          notifySuccess('Published', `https://${route.Hostname}`);
           resetForm();
           onCreated?.();
         },
@@ -184,12 +184,12 @@ function InnerForm({
   const preview =
     values.mode === 'container'
       ? `${values.scheme}://${containerName}:${values.port || '?'}`
-      : values.service || '<destino>';
+      : values.service || '<destination>';
 
   return (
     <Form className="form-horizontal">
       <FormControl
-        label="Subdomínio"
+        label="Subdomain"
         inputId="cf_new_subdomain"
         errors={errors.subdomain}
         required
@@ -198,7 +198,7 @@ function InnerForm({
           <Input
             id="cf_new_subdomain"
             name="subdomain"
-            placeholder="meuapp"
+            placeholder="myapp"
             value={values.subdomain}
             onChange={handleChange}
             data-cy="cloudflare-new-subdomain"
@@ -207,15 +207,15 @@ function InnerForm({
         </div>
       </FormControl>
 
-      <FormControl label="Destino" inputId="cf_new_mode">
+      <FormControl label="Destination" inputId="cf_new_mode">
         <ButtonSelector<Mode>
           value={values.mode}
           onChange={(mode) => setFieldValue('mode', mode)}
           options={[
             { value: 'container', label: 'Container', icon: Box },
-            { value: 'custom', label: 'Personalizado', icon: Link2 },
+            { value: 'custom', label: 'Custom', icon: Link2 },
           ]}
-          aria-label="Tipo de destino"
+          aria-label="Destination type"
         />
       </FormControl>
 
@@ -236,7 +236,7 @@ function InnerForm({
                 setFieldValue('port', 80);
               }}
               options={[
-                { value: '', label: 'Selecione um container' },
+                { value: '', label: 'Select a container' },
                 ...containers.map((c) => ({
                   value: c.Id,
                   label: `${c.Names[0]} (${c.Status})`,
@@ -247,10 +247,10 @@ function InnerForm({
           </FormControl>
 
           <FormControl
-            label="Porta no container"
+            label="Container port"
             inputId="cf_new_port"
             errors={errors.port}
-            tooltip="Porta onde o app escuta dentro do container (não a porta publicada no host)."
+            tooltip="Port the application listens on inside the container (not the port published on the host)."
             required
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -291,11 +291,11 @@ function InnerForm({
           <div className="form-group">
             <div className="col-sm-12">
               <SwitchField
-                label={`Conectar "${settings.CloudflaredContainer}" à rede do container`}
+                label={`Join "${settings.CloudflaredContainer}" to the container network`}
                 labelClass="col-sm-3 col-lg-2"
                 checked={values.joinNetwork}
                 onChange={(checked) => setFieldValue('joinNetwork', checked)}
-                tooltip="O conector precisa estar numa rede em comum com o container para alcançá-lo pelo nome."
+                tooltip="The connector must share a network with the container to reach it by name."
                 data-cy="cloudflare-new-join-network"
               />
             </div>
@@ -304,7 +304,7 @@ function InnerForm({
       ) : (
         <>
           <FormControl
-            label="URL de destino"
+            label="Destination URL"
             inputId="cf_new_service"
             errors={errors.service}
             required
@@ -320,11 +320,11 @@ function InnerForm({
           </FormControl>
           <div className="mb-3">
             <TextTip color="blue">
-              Qualquer endereço que o conector{' '}
-              <b>{settings.CloudflaredContainer}</b> consiga alcançar: IP da
-              rede local (<code>http://192.168.0.10:8080</code>), nome de
-              container (<code>http://app:3000</code>), <code>https://</code>,{' '}
-              <code>tcp://</code>, <code>ssh://</code> ou <code>rdp://</code>.
+              Any address the <b>{settings.CloudflaredContainer}</b> connector
+              can reach: LAN IP (<code>http://192.168.0.10:8080</code>),
+              container name (<code>http://app:3000</code>),{' '}
+              <code>https://</code>, <code>tcp://</code>, <code>ssh://</code> or{' '}
+              <code>rdp://</code>.
             </TextTip>
           </div>
         </>
@@ -336,7 +336,7 @@ function InnerForm({
         <div className="mb-3">
           <Checkbox
             id="cf_new_notls"
-            label="Ignorar certificado do destino (autoassinado)"
+            label="Ignore the destination certificate (self-signed)"
             checked={values.noTLSVerify}
             onChange={(e) => setFieldValue('noTLSVerify', e.target.checked)}
             bold={false}
@@ -347,7 +347,7 @@ function InnerForm({
 
       <TextTip color="blue">
         <b>
-          {values.subdomain || '<subdomínio>'}.{settings.ZoneName}
+          {values.subdomain || '<subdomain>'}.{settings.ZoneName}
         </b>{' '}
         → <code>{preview}</code>
       </TextTip>
@@ -355,12 +355,12 @@ function InnerForm({
       <div className="mt-3 flex gap-2">
         <LoadingButton
           isLoading={isLoading}
-          loadingText="Publicando..."
+          loadingText="Publishing..."
           disabled={!isValid}
           icon={Cloud}
           data-cy="cloudflare-new-submit"
         >
-          Criar rota
+          Create route
         </LoadingButton>
         {onCancel && (
           <Button
@@ -368,7 +368,7 @@ function InnerForm({
             onClick={onCancel}
             data-cy="cloudflare-new-cancel"
           >
-            Cancelar
+            Cancel
           </Button>
         )}
       </div>
@@ -379,20 +379,20 @@ function InnerForm({
 function validation() {
   return object({
     subdomain: string()
-      .required('Informe o subdomínio')
-      .matches(SUBDOMAIN_REGEX, 'Use apenas letras, números e hífens'),
+      .required('Subdomain is required')
+      .matches(SUBDOMAIN_REGEX, 'Use letters, digits and hyphens only'),
     mode: mixed<Mode>().oneOf(['container', 'custom']).required(),
     containerId: string().when('mode', {
       is: 'container',
-      then: (schema) => schema.required('Selecione um container'),
+      then: (schema) => schema.required('Select a container'),
     }),
     scheme: mixed<Scheme>().oneOf(['http', 'https']).required(),
     port: number().when('mode', {
       is: 'container',
       then: (schema) =>
         schema
-          .typeError('Informe a porta')
-          .required('Informe a porta')
+          .typeError('Port is required')
+          .required('Port is required')
           .integer()
           .min(1)
           .max(65535),
@@ -402,10 +402,10 @@ function validation() {
       is: 'custom',
       then: (schema) =>
         schema
-          .required('Informe a URL de destino')
+          .required('Destination URL is required')
           .matches(
             /^(https?|tcp|ssh|rdp):\/\/[^\s/:]+(:\d+)?(\/\S*)?$/i,
-            'Use o formato protocolo://host:porta, ex. http://192.168.0.10:3000'
+            'Use protocol://host:port, e.g. http://192.168.0.10:3000'
           ),
     }),
     noTLSVerify: boolean(),

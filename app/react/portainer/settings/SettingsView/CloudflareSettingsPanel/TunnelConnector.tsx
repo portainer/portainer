@@ -32,10 +32,10 @@ const STATUS_LABELS: Record<
   TunnelStatusValue,
   { label: string; type: BadgeType }
 > = {
-  healthy: { label: 'Conectado', type: 'success' },
-  degraded: { label: 'Instável', type: 'warn' },
-  down: { label: 'Desconectado', type: 'danger' },
-  inactive: { label: 'Aguardando conector', type: 'muted' },
+  healthy: { label: 'Connected', type: 'success' },
+  degraded: { label: 'Degraded', type: 'warn' },
+  down: { label: 'Down', type: 'danger' },
+  inactive: { label: 'Waiting for connector', type: 'muted' },
 };
 
 export function TunnelConnector({
@@ -57,11 +57,11 @@ export function TunnelConnector({
   const containerName = settings.CloudflaredContainer;
 
   return (
-    <FormSection title="Conector do túnel" titleSize="sm" className="mb-4">
+    <FormSection title="Tunnel connector" titleSize="sm" className="mb-4">
       <div className="space-y-3">
         <div className="flex items-center gap-2 text-sm">
           <span>
-            Túnel <b>{status?.Name ?? '...'}</b>:
+            Tunnel <b>{status?.Name ?? '...'}</b>:
           </span>
           {statusInfo && (
             <Badge type={statusInfo.type} data-cy="cloudflare-tunnel-status">
@@ -70,22 +70,21 @@ export function TunnelConnector({
           )}
           {!!status?.Connections && (
             <span className="text-muted text-xs">
-              {status.Connections} conexões ativas
+              {status.Connections} active connections
             </span>
           )}
         </div>
 
         {!isHealthy && (
           <TextTip color="blue">
-            O túnel precisa de um conector rodando para funcionar. Escolha o
-            ambiente e clique em <b>Iniciar conector</b>: o Portainer baixa a
-            imagem e cria o container <code>{containerName}</code> sozinho, sem
-            precisar de terminal.
+            The tunnel needs a running connector. Pick the environment and click{' '}
+            <b>Start connector</b>: Portainer pulls the image and creates the{' '}
+            <code>{containerName}</code> container for you.
           </TextTip>
         )}
 
         <FormControl
-          label="Ambiente Docker"
+          label="Docker environment"
           inputId="cloudflare_connector_env"
           isLoading={isLoading}
         >
@@ -101,7 +100,7 @@ export function TunnelConnector({
               data-cy="cloudflare-connector-env-select"
             />
           ) : (
-            <TextTip>Nenhum ambiente Docker encontrado.</TextTip>
+            <TextTip>No Docker environment found.</TextTip>
           )}
         </FormControl>
 
@@ -110,12 +109,12 @@ export function TunnelConnector({
           color={isHealthy ? 'default' : 'primary'}
           icon={isHealthy ? RefreshCw : Play}
           isLoading={startMutation.isLoading}
-          loadingText="Baixando imagem e iniciando..."
+          loadingText="Pulling image and starting..."
           disabled={!environmentId}
           onClick={() => environmentId && handleStart(environmentId, false)}
           data-cy="cloudflare-connector-start-button"
         >
-          {isHealthy ? 'Recriar conector' : 'Iniciar conector'}
+          {isHealthy ? 'Recreate connector' : 'Start connector'}
         </LoadingButton>
       </div>
     </FormSection>
@@ -128,16 +127,16 @@ export function TunnelConnector({
         async onSuccess(result) {
           if (result.status === 'started') {
             notifySuccess(
-              'Conector iniciado',
-              `Container ${result.ContainerName} na rede ${result.Network}. O status muda para Conectado em alguns segundos.`
+              'Connector started',
+              `Container ${result.ContainerName} on network ${result.Network}. The status switches to Connected in a few seconds.`
             );
             return;
           }
 
           const confirmed = await confirm({
-            title: 'Container já existe',
-            message: `Já existe um container chamado "${containerName}" neste ambiente. Deseja removê-lo e criar um novo conector para este túnel?`,
-            confirmButton: buildConfirmButton('Substituir', 'danger'),
+            title: 'Container already exists',
+            message: `A container named "${containerName}" already exists on this environment. Remove it and create a new connector for this tunnel?`,
+            confirmButton: buildConfirmButton('Replace', 'danger'),
           });
           if (confirmed) {
             handleStart(endpointId, true);

@@ -44,7 +44,7 @@ export function RouteEditForm({ route, onDone }: Props) {
         htmlFor={`cf-edit-${route.Hostname}`}
         className="!mb-0 block text-xs font-medium opacity-70"
       >
-        Destino
+        Destination
       </label>
       <Input
         id={`cf-edit-${route.Hostname}`}
@@ -56,7 +56,7 @@ export function RouteEditForm({ route, onDone }: Props) {
       {isHttpsService(service) && (
         <Checkbox
           id={`cf-edit-notls-${route.Hostname}`}
-          label="Ignorar certificado do destino (autoassinado)"
+          label="Ignore the destination certificate (self-signed)"
           checked={noTLSVerify}
           onChange={(e) => setNoTLSVerify(e.target.checked)}
           bold={false}
@@ -69,10 +69,10 @@ export function RouteEditForm({ route, onDone }: Props) {
           icon={Check}
           disabled={!changed || !service.trim()}
           isLoading={updateMutation.isLoading}
-          loadingText="Salvando..."
+          loadingText="Saving..."
           data-cy="cloudflare-flow-edit-save"
         >
-          Salvar
+          Save
         </LoadingButton>
         <Button
           color="default"
@@ -80,7 +80,7 @@ export function RouteEditForm({ route, onDone }: Props) {
           onClick={onDone}
           data-cy="cloudflare-flow-edit-cancel"
         >
-          Cancelar
+          Cancel
         </Button>
         <LoadingButton
           type="button"
@@ -89,11 +89,11 @@ export function RouteEditForm({ route, onDone }: Props) {
           icon={Trash2}
           className="!ml-auto"
           isLoading={deleteMutation.isLoading}
-          loadingText="Removendo..."
+          loadingText="Removing..."
           onClick={handleDelete}
           data-cy="cloudflare-flow-edit-delete"
         >
-          Remover
+          Remove
         </LoadingButton>
       </div>
     </form>
@@ -112,7 +112,7 @@ export function RouteEditForm({ route, onDone }: Props) {
       },
       {
         onSuccess() {
-          notifySuccess('Rota atualizada', route.Hostname);
+          notifySuccess('Route updated', route.Hostname);
           onDone();
         },
       }
@@ -121,7 +121,7 @@ export function RouteEditForm({ route, onDone }: Props) {
 
   async function handleDelete() {
     const confirmed = await confirmDelete(
-      `Remover ${route.Hostname} do túnel e apagar o registro DNS?`
+      `Remove ${route.Hostname} from the tunnel and delete its DNS record?`
     );
     if (!confirmed) {
       return;
@@ -129,7 +129,7 @@ export function RouteEditForm({ route, onDone }: Props) {
 
     deleteMutation.mutate(route.Hostname, {
       onSuccess() {
-        notifySuccess('Rota removida', route.Hostname);
+        notifySuccess('Route removed', route.Hostname);
         onDone();
       },
     });

@@ -206,6 +206,225 @@ paths:
         restore the system.
       tags:
         - backup
+  /cloudflare/connector:
+    post:
+      description: >-
+        Pulls cloudflare/cloudflared, creates the cloudflared-net network if
+        needed and starts the
+
+        connector with the tunnel token. The token never leaves the Portainer server.
+
+        **Access policy**: administrator
+      operationId: CloudflareConnectorStart
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/cloudflare.connectorStartPayload"
+        description: Target environment
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.connectorStartResponse"
+        "400":
+          description: Invalid request
+        "409":
+          description: A container with the connector name already exists
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Start the cloudflared connector on a Docker environment
+      tags:
+        - cloudflare
+  /cloudflare/routes:
+    delete:
+      description: |-
+        Removes the ingress rule and the CNAME record pointing to the tunnel.
+        **Access policy**: administrator
+      operationId: CloudflareRouteDelete
+      parameters:
+        - description: Hostname to remove
+          in: query
+          name: hostname
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request
+        "404":
+          description: Route not found
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Remove a hostname from the Cloudflare Tunnel
+      tags:
+        - cloudflare
+    get:
+      description: "**Access policy**: administrator"
+      operationId: CloudflareRouteList
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/cloudflare.Route"
+                type: array
+        "400":
+          description: Integration not configured
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: List the hostnames published through the Cloudflare Tunnel
+      tags:
+        - cloudflare
+    post:
+      description: |-
+        Adds an ingress rule to the tunnel and creates the proxied CNAME record.
+        **Access policy**: administrator
+      operationId: CloudflareRouteCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/cloudflare.routeCreatePayload"
+        description: Route
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.Route"
+        "400":
+          description: Invalid request
+        "409":
+          description: Hostname already in use
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Publish a service on a subdomain through the Cloudflare Tunnel
+      tags:
+        - cloudflare
+    put:
+      description: |-
+        The DNS record is kept, only the tunnel ingress rule changes.
+        **Access policy**: administrator
+      operationId: CloudflareRouteUpdate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/cloudflare.routeUpdatePayload"
+        description: Route
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.Route"
+        "400":
+          description: Invalid request
+        "404":
+          description: Route not found
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Change the origin service of a published hostname
+      tags:
+        - cloudflare
+  /cloudflare/settings:
+    get:
+      description: "**Access policy**: administrator"
+      operationId: CloudflareSettingsInspect
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.settingsResponse"
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Inspect the Cloudflare integration settings
+      tags:
+        - cloudflare
+    put:
+      description: >-
+        The token, tunnel and zone are validated against the Cloudflare API
+        before being saved.
+
+        **Access policy**: administrator
+      operationId: CloudflareSettingsUpdate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/cloudflare.settingsUpdatePayload"
+        description: Cloudflare settings
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.settingsResponse"
+        "400":
+          description: Invalid request or rejected by Cloudflare
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Update the Cloudflare integration settings
+      tags:
+        - cloudflare
+  /cloudflare/tunnel:
+    get:
+      description: "**Access policy**: administrator"
+      operationId: CloudflareTunnelStatus
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/cloudflare.tunnelStatusResponse"
+        "400":
+          description: Integration not configured
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Inspect the status of the configured tunnel
+      tags:
+        - cloudflare
   /custom_templates:
     get:
       description: |-
@@ -12013,6 +12232,9 @@ tags:
   - description: Manage backups
     name: backup
     x-displayName: Backup
+  - description: Publish containers through a Cloudflare Tunnel
+    name: cloudflare
+    x-displayName: Cloudflare Tunnel
   - description: Manage Custom Templates
     name: custom_templates
     x-displayName: Custom templates
@@ -12117,6 +12339,7 @@ x-tagGroups:
   - name: Administration
     tags:
       - backup
+      - cloudflare
       - ldap
       - motd
       - settings
@@ -12304,6 +12527,112 @@ components:
           items:
             type: string
           type: array
+      type: object
+    cloudflare.Route:
+      properties:
+        Hostname:
+          type: string
+        NoTLSVerify:
+          description: Skip TLS verification of an HTTPS origin (self-signed certificates)
+          type: boolean
+        Service:
+          type: string
+      type: object
+    cloudflare.connectorStartPayload:
+      properties:
+        EndpointID:
+          description: Docker environment where the cloudflared container is started
+          type: integer
+        Replace:
+          description: Remove and recreate the container if it already exists
+          type: boolean
+      type: object
+    cloudflare.connectorStartResponse:
+      properties:
+        ContainerID:
+          type: string
+        ContainerName:
+          type: string
+        Network:
+          type: string
+      type: object
+    cloudflare.routeCreatePayload:
+      properties:
+        NoTLSVerify:
+          description: Skip TLS verification of an HTTPS origin (self-signed certificates)
+          type: boolean
+        Service:
+          description: Origin service reachable from the cloudflared container, e.g.
+            http://my-container:8080
+          type: string
+        Subdomain:
+          description: Subdomain to create under the configured zone, e.g. "app" for
+            app.example.com
+          type: string
+      type: object
+    cloudflare.routeUpdatePayload:
+      properties:
+        Hostname:
+          description: Hostname of the route to update
+          type: string
+        NoTLSVerify:
+          description: Skip TLS verification of an HTTPS origin (self-signed certificates)
+          type: boolean
+        Service:
+          description: New origin service
+          type: string
+      type: object
+    cloudflare.settingsResponse:
+      properties:
+        AccountID:
+          type: string
+        CloudflaredContainer:
+          type: string
+        Configured:
+          description: Whether every required field is set
+          type: boolean
+        HasToken:
+          description: Whether an API token is stored (the token itself is never returned)
+          type: boolean
+        TunnelID:
+          type: string
+        TunnelName:
+          description: Name of the tunnel, filled when the settings are saved
+          type: string
+        ZoneID:
+          type: string
+        ZoneName:
+          type: string
+      type: object
+    cloudflare.settingsUpdatePayload:
+      properties:
+        APIToken:
+          description: Leave empty to keep the stored token
+          type: string
+        AccountID:
+          type: string
+        TunnelID:
+          description: Leave empty to let Portainer create a new remotely-managed tunnel
+          type: string
+        TunnelName:
+          description: "Name of the tunnel created when TunnelID is empty (default:
+            portainer)"
+          type: string
+        ZoneID:
+          type: string
+      type: object
+    cloudflare.tunnelStatusResponse:
+      properties:
+        Connections:
+          description: Number of active connections to the Cloudflare edge
+          type: integer
+        ID:
+          type: string
+        Name:
+          type: string
+        Status:
+          description: inactive (never connected), healthy, degraded or down
+          type: string
       type: object
     containers.containerGpusResponse:
       properties:

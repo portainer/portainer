@@ -60,6 +60,112 @@ export type BuildRuntimeInfo = {
   Env?: Array<string>;
 };
 
+export type CloudflareRoute = {
+  Hostname?: string;
+  /**
+   * Skip TLS verification of an HTTPS origin (self-signed certificates)
+   */
+  NoTLSVerify?: boolean;
+  Service?: string;
+};
+
+export type CloudflareConnectorStartPayload = {
+  /**
+   * Docker environment where the cloudflared container is started
+   */
+  EndpointID?: number;
+  /**
+   * Remove and recreate the container if it already exists
+   */
+  Replace?: boolean;
+};
+
+export type CloudflareConnectorStartResponse = {
+  ContainerID?: string;
+  ContainerName?: string;
+  Network?: string;
+};
+
+export type CloudflareRouteCreatePayload = {
+  /**
+   * Skip TLS verification of an HTTPS origin (self-signed certificates)
+   */
+  NoTLSVerify?: boolean;
+  /**
+   * Origin service reachable from the cloudflared container, e.g. http://my-container:8080
+   */
+  Service?: string;
+  /**
+   * Subdomain to create under the configured zone, e.g. "app" for app.example.com
+   */
+  Subdomain?: string;
+};
+
+export type CloudflareRouteUpdatePayload = {
+  /**
+   * Hostname of the route to update
+   */
+  Hostname?: string;
+  /**
+   * Skip TLS verification of an HTTPS origin (self-signed certificates)
+   */
+  NoTLSVerify?: boolean;
+  /**
+   * New origin service
+   */
+  Service?: string;
+};
+
+export type CloudflareSettingsResponse = {
+  AccountID?: string;
+  CloudflaredContainer?: string;
+  /**
+   * Whether every required field is set
+   */
+  Configured?: boolean;
+  /**
+   * Whether an API token is stored (the token itself is never returned)
+   */
+  HasToken?: boolean;
+  TunnelID?: string;
+  /**
+   * Name of the tunnel, filled when the settings are saved
+   */
+  TunnelName?: string;
+  ZoneID?: string;
+  ZoneName?: string;
+};
+
+export type CloudflareSettingsUpdatePayload = {
+  /**
+   * Leave empty to keep the stored token
+   */
+  APIToken?: string;
+  AccountID?: string;
+  /**
+   * Leave empty to let Portainer create a new remotely-managed tunnel
+   */
+  TunnelID?: string;
+  /**
+   * Name of the tunnel created when TunnelID is empty (default: portainer)
+   */
+  TunnelName?: string;
+  ZoneID?: string;
+};
+
+export type CloudflareTunnelStatusResponse = {
+  /**
+   * Number of active connections to the Cloudflare edge
+   */
+  Connections?: number;
+  ID?: string;
+  Name?: string;
+  /**
+   * inactive (never connected), healthy, degraded or down
+   */
+  Status?: string;
+};
+
 export type ContainersContainerGpusResponse = {
   gpus?: string;
 };
@@ -13473,6 +13579,259 @@ export type BackupResponses = {
    */
   200: unknown;
 };
+
+export type CloudflareConnectorStartData = {
+  /**
+   * Target environment
+   */
+  body: CloudflareConnectorStartPayload;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/connector';
+};
+
+export type CloudflareConnectorStartErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * A container with the connector name already exists
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareConnectorStartResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareConnectorStartResponse;
+};
+
+export type CloudflareConnectorStartResponse2 =
+  CloudflareConnectorStartResponses[keyof CloudflareConnectorStartResponses];
+
+export type CloudflareRouteDeleteData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Hostname to remove
+     */
+    hostname: string;
+  };
+  url: '/cloudflare/routes';
+};
+
+export type CloudflareRouteDeleteErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Route not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareRouteDeleteResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type CloudflareRouteDeleteResponse =
+  CloudflareRouteDeleteResponses[keyof CloudflareRouteDeleteResponses];
+
+export type CloudflareRouteListData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/routes';
+};
+
+export type CloudflareRouteListErrors = {
+  /**
+   * Integration not configured
+   */
+  400: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareRouteListResponses = {
+  /**
+   * Success
+   */
+  200: Array<CloudflareRoute>;
+};
+
+export type CloudflareRouteListResponse =
+  CloudflareRouteListResponses[keyof CloudflareRouteListResponses];
+
+export type CloudflareRouteCreateData = {
+  /**
+   * Route
+   */
+  body: CloudflareRouteCreatePayload;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/routes';
+};
+
+export type CloudflareRouteCreateErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Hostname already in use
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareRouteCreateResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareRoute;
+};
+
+export type CloudflareRouteCreateResponse =
+  CloudflareRouteCreateResponses[keyof CloudflareRouteCreateResponses];
+
+export type CloudflareRouteUpdateData = {
+  /**
+   * Route
+   */
+  body: CloudflareRouteUpdatePayload;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/routes';
+};
+
+export type CloudflareRouteUpdateErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Route not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareRouteUpdateResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareRoute;
+};
+
+export type CloudflareRouteUpdateResponse =
+  CloudflareRouteUpdateResponses[keyof CloudflareRouteUpdateResponses];
+
+export type CloudflareSettingsInspectData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/settings';
+};
+
+export type CloudflareSettingsInspectErrors = {
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareSettingsInspectResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareSettingsResponse;
+};
+
+export type CloudflareSettingsInspectResponse =
+  CloudflareSettingsInspectResponses[keyof CloudflareSettingsInspectResponses];
+
+export type CloudflareSettingsUpdateData = {
+  /**
+   * Cloudflare settings
+   */
+  body: CloudflareSettingsUpdatePayload;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/settings';
+};
+
+export type CloudflareSettingsUpdateErrors = {
+  /**
+   * Invalid request or rejected by Cloudflare
+   */
+  400: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareSettingsUpdateResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareSettingsResponse;
+};
+
+export type CloudflareSettingsUpdateResponse =
+  CloudflareSettingsUpdateResponses[keyof CloudflareSettingsUpdateResponses];
+
+export type CloudflareTunnelStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/cloudflare/tunnel';
+};
+
+export type CloudflareTunnelStatusErrors = {
+  /**
+   * Integration not configured
+   */
+  400: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type CloudflareTunnelStatusResponses = {
+  /**
+   * Success
+   */
+  200: CloudflareTunnelStatusResponse;
+};
+
+export type CloudflareTunnelStatusResponse2 =
+  CloudflareTunnelStatusResponses[keyof CloudflareTunnelStatusResponses];
 
 export type CustomTemplateListData = {
   body?: never;

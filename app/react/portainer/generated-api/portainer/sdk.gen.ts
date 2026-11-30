@@ -18,6 +18,30 @@ import type {
   BackupData,
   BackupErrors,
   BackupResponses,
+  CloudflareConnectorStartData,
+  CloudflareConnectorStartErrors,
+  CloudflareConnectorStartResponses,
+  CloudflareRouteCreateData,
+  CloudflareRouteCreateErrors,
+  CloudflareRouteCreateResponses,
+  CloudflareRouteDeleteData,
+  CloudflareRouteDeleteErrors,
+  CloudflareRouteDeleteResponses,
+  CloudflareRouteListData,
+  CloudflareRouteListErrors,
+  CloudflareRouteListResponses,
+  CloudflareRouteUpdateData,
+  CloudflareRouteUpdateErrors,
+  CloudflareRouteUpdateResponses,
+  CloudflareSettingsInspectData,
+  CloudflareSettingsInspectErrors,
+  CloudflareSettingsInspectResponses,
+  CloudflareSettingsUpdateData,
+  CloudflareSettingsUpdateErrors,
+  CloudflareSettingsUpdateResponses,
+  CloudflareTunnelStatusData,
+  CloudflareTunnelStatusErrors,
+  CloudflareTunnelStatusResponses,
   CreateKubernetesConfigMapData,
   CreateKubernetesConfigMapErrors,
   CreateKubernetesConfigMapResponses,
@@ -862,6 +886,19 @@ import {
   zAuthenticateUserBody,
   zAuthenticateUserResponse,
   zBackupBody,
+  zCloudflareConnectorStartBody,
+  zCloudflareConnectorStartResponse2,
+  zCloudflareRouteCreateBody,
+  zCloudflareRouteCreateResponse,
+  zCloudflareRouteDeleteQuery,
+  zCloudflareRouteDeleteResponse,
+  zCloudflareRouteListResponse,
+  zCloudflareRouteUpdateBody,
+  zCloudflareRouteUpdateResponse,
+  zCloudflareSettingsInspectResponse,
+  zCloudflareSettingsUpdateBody,
+  zCloudflareSettingsUpdateResponse,
+  zCloudflareTunnelStatusResponse2,
   zCreateKubernetesConfigMapBody,
   zCreateKubernetesConfigMapPath,
   zCreateKubernetesConfigMapResponse,
@@ -1662,6 +1699,315 @@ export const backup = <ThrowOnError extends boolean = true>(
       },
     }
   );
+
+/**
+ * Start the cloudflared connector on a Docker environment
+ *
+ * Pulls cloudflare/cloudflared, creates the cloudflared-net network if needed and starts the
+ * connector with the tunnel token. The token never leaves the Portainer server.
+ * **Access policy**: administrator
+ */
+export const cloudflareConnectorStart = <ThrowOnError extends boolean = true>(
+  options: Options<CloudflareConnectorStartData, ThrowOnError>
+): RequestResult<
+  CloudflareConnectorStartResponses,
+  CloudflareConnectorStartErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    CloudflareConnectorStartResponses,
+    CloudflareConnectorStartErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCloudflareConnectorStartBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareConnectorStartResponse2.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/connector',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Remove a hostname from the Cloudflare Tunnel
+ *
+ * Removes the ingress rule and the CNAME record pointing to the tunnel.
+ * **Access policy**: administrator
+ */
+export const cloudflareRouteDelete = <ThrowOnError extends boolean = true>(
+  options: Options<CloudflareRouteDeleteData, ThrowOnError>
+): RequestResult<
+  CloudflareRouteDeleteResponses,
+  CloudflareRouteDeleteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    CloudflareRouteDeleteResponses,
+    CloudflareRouteDeleteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zCloudflareRouteDeleteQuery,
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zCloudflareRouteDeleteResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/routes',
+    ...options,
+  });
+
+/**
+ * List the hostnames published through the Cloudflare Tunnel
+ *
+ * **Access policy**: administrator
+ */
+export const cloudflareRouteList = <ThrowOnError extends boolean = true>(
+  options?: Options<CloudflareRouteListData, ThrowOnError>
+): RequestResult<
+  CloudflareRouteListResponses,
+  CloudflareRouteListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    CloudflareRouteListResponses,
+    CloudflareRouteListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareRouteListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/routes',
+    ...options,
+  });
+
+/**
+ * Publish a service on a subdomain through the Cloudflare Tunnel
+ *
+ * Adds an ingress rule to the tunnel and creates the proxied CNAME record.
+ * **Access policy**: administrator
+ */
+export const cloudflareRouteCreate = <ThrowOnError extends boolean = true>(
+  options: Options<CloudflareRouteCreateData, ThrowOnError>
+): RequestResult<
+  CloudflareRouteCreateResponses,
+  CloudflareRouteCreateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    CloudflareRouteCreateResponses,
+    CloudflareRouteCreateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCloudflareRouteCreateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareRouteCreateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/routes',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Change the origin service of a published hostname
+ *
+ * The DNS record is kept, only the tunnel ingress rule changes.
+ * **Access policy**: administrator
+ */
+export const cloudflareRouteUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<CloudflareRouteUpdateData, ThrowOnError>
+): RequestResult<
+  CloudflareRouteUpdateResponses,
+  CloudflareRouteUpdateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    CloudflareRouteUpdateResponses,
+    CloudflareRouteUpdateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCloudflareRouteUpdateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareRouteUpdateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/routes',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Inspect the Cloudflare integration settings
+ *
+ * **Access policy**: administrator
+ */
+export const cloudflareSettingsInspect = <ThrowOnError extends boolean = true>(
+  options?: Options<CloudflareSettingsInspectData, ThrowOnError>
+): RequestResult<
+  CloudflareSettingsInspectResponses,
+  CloudflareSettingsInspectErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    CloudflareSettingsInspectResponses,
+    CloudflareSettingsInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareSettingsInspectResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/settings',
+    ...options,
+  });
+
+/**
+ * Update the Cloudflare integration settings
+ *
+ * The token, tunnel and zone are validated against the Cloudflare API before being saved.
+ * **Access policy**: administrator
+ */
+export const cloudflareSettingsUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<CloudflareSettingsUpdateData, ThrowOnError>
+): RequestResult<
+  CloudflareSettingsUpdateResponses,
+  CloudflareSettingsUpdateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    CloudflareSettingsUpdateResponses,
+    CloudflareSettingsUpdateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCloudflareSettingsUpdateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareSettingsUpdateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/settings',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Inspect the status of the configured tunnel
+ *
+ * **Access policy**: administrator
+ */
+export const cloudflareTunnelStatus = <ThrowOnError extends boolean = true>(
+  options?: Options<CloudflareTunnelStatusData, ThrowOnError>
+): RequestResult<
+  CloudflareTunnelStatusResponses,
+  CloudflareTunnelStatusErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    CloudflareTunnelStatusResponses,
+    CloudflareTunnelStatusErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zCloudflareTunnelStatusResponse2.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/cloudflare/tunnel',
+    ...options,
+  });
 
 /**
  * List available custom templates

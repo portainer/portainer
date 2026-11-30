@@ -47,7 +47,7 @@ export function RoutesView() {
             <Widget>
               <Widget.Body>
                 <TextTip color="blue">
-                  Configure a integração com a Cloudflare em{' '}
+                  Configure the Cloudflare integration in{' '}
                   <Link
                     to="portainer.settings"
                     params={{ '#': 'cloudflare' }}
@@ -55,7 +55,7 @@ export function RoutesView() {
                   >
                     Settings
                   </Link>{' '}
-                  para gerenciar as rotas aqui.
+                  to manage routes here.
                 </TextTip>
               </Widget.Body>
             </Widget>
@@ -87,7 +87,7 @@ function RoutesWidget({ settings }: { settings: CloudflareSettings }) {
 
   return (
     <Widget>
-      <Widget.Title icon={Cloud} title={`Rotas · ${settings.ZoneName}`}>
+      <Widget.Title icon={Cloud} title={`Routes · ${settings.ZoneName}`}>
         <div className="flex items-center gap-2">
           {environments.length > 1 && (
             <Select
@@ -98,7 +98,7 @@ function RoutesWidget({ settings }: { settings: CloudflareSettings }) {
                 value: env.Id,
                 label: env.Name,
               }))}
-              aria-label="Ambiente usado para encontrar os containers"
+              aria-label="Environment used to find containers"
               data-cy="cloudflare-routes-env-select"
             />
           )}
@@ -108,7 +108,7 @@ function RoutesWidget({ settings }: { settings: CloudflareSettings }) {
               onClick={() => setIsCreating(true)}
               data-cy="cloudflare-routes-new-button"
             >
-              Nova rota
+              New route
             </Button>
           )}
         </div>
@@ -117,7 +117,7 @@ function RoutesWidget({ settings }: { settings: CloudflareSettings }) {
       <Widget.Body loading={routesQuery.isLoading}>
         {showForm && (
           <div className="mb-4 rounded-lg border border-solid border-[color:var(--border-widget-color)] p-4">
-            <h4 className="!mt-0 mb-3 text-sm font-semibold">Nova rota</h4>
+            <h4 className="!mt-0 mb-3 text-sm font-semibold">New route</h4>
             <CreateRouteForm
               settings={settings}
               environmentId={environmentId}

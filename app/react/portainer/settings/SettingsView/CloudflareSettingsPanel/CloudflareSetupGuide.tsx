@@ -20,17 +20,17 @@ const CONNECTOR_NAME = 'cloudflared-portainer';
 const CONNECTOR_NETWORK = 'cloudflared-net';
 
 const NETWORK_COMMAND = `docker network create ${CONNECTOR_NETWORK}`;
-const CONNECTOR_COMMAND = `docker run -d --name ${CONNECTOR_NAME} --restart unless-stopped --network ${CONNECTOR_NETWORK} cloudflare/cloudflared:latest tunnel --no-autoupdate run --token <TOKEN_DO_TUNEL>`;
+const CONNECTOR_COMMAND = `docker run -d --name ${CONNECTOR_NAME} --restart unless-stopped --network ${CONNECTOR_NETWORK} cloudflare/cloudflared:latest tunnel --no-autoupdate run --token <TUNNEL_TOKEN>`;
 
 interface Props {
-  /** open the guide by default, e.g. while the integration is not configured */
+  /** open the guide by default */
   defaultOpen?: boolean;
 }
 
 export function CloudflareSetupGuide({ defaultOpen = false }: Props) {
   return (
     <FormSection
-      title="Passo a passo: como configurar (cerca de 5 minutos)"
+      title="Step-by-step setup (about 5 minutes)"
       titleSize="sm"
       isFoldable
       defaultFolded={!defaultOpen}
@@ -39,67 +39,66 @@ export function CloudflareSetupGuide({ defaultOpen = false }: Props) {
       <div className="space-y-6 text-sm">
         <Overview />
 
-        <Step number={1} title="Copie o Account ID e o Zone ID">
+        <Step number={1} title="Copy the Account ID and the Zone ID">
           <ol className="list-decimal space-y-1 pl-5">
             <li>
-              Entre no painel da Cloudflare e clique em <b>Domínios</b>.
+              In the Cloudflare dashboard, click <b>Domains</b>.
             </li>
-            <li>Clique no seu domínio para abrir a Visão geral.</li>
+            <li>Click your domain to open its overview.</li>
             <li>
-              Role até o bloco <b>API</b>, na coluna da direita. Lá estão o{' '}
-              <b>ID da conta</b> (campo <i>Account ID</i>) e o <b>ID da zona</b>{' '}
-              (campo <i>Zone ID</i>).
+              Scroll to the <b>API</b> block in the right column: it shows the{' '}
+              <b>Account ID</b> and the <b>Zone ID</b>.
             </li>
           </ol>
           <Hint>
-            Atalho: o Zone ID também sai pelo menu <code>⋯</code> do domínio, em{' '}
-            <b>Copiar ID da zona</b>.
+            Shortcut: the Zone ID is also available from the <code>⋯</code> menu
+            of the domain, in <b>Copy zone ID</b>.
           </Hint>
-          <Screenshot src={zoneId} alt="Copiar ID da zona" />
-          <Done>Account ID e Zone ID colados no formulário abaixo.</Done>
+          <Screenshot src={zoneId} alt="Copy zone ID" />
+          <Done>Account ID and Zone ID pasted in the form below.</Done>
         </Step>
 
-        <Step number={2} title="Crie o API token">
+        <Step number={2} title="Create the API token">
           <ol className="list-decimal space-y-1 pl-5">
             <li>
-              Clique no ícone de usuário (canto superior direito) e vá em{' '}
-              <b>Perfil &gt; Tokens de API &gt; Criar token</b>.
+              Click the user icon (top right) and go to{' '}
+              <b>Profile &gt; API Tokens &gt; Create token</b>.
             </li>
             <li>
-              Escolha <b>Começar do zero</b>. Não use o modelo &quot;Editar DNS
-              de zona&quot;: ele não tem a permissão de túnel.
+              Choose <b>Create custom token</b>. Do not use the &quot;Edit zone
+              DNS&quot; template: it lacks the tunnel permission.
             </li>
-            <li>Crie as duas políticas da tabela, nada além disso:</li>
+            <li>Add exactly the two policies of the table:</li>
           </ol>
 
           <table className="table-bordered !mb-0 table max-w-3xl">
             <thead>
               <tr>
-                <th>Política</th>
-                <th>Em &quot;Incluir&quot;, escolha</th>
-                <th>Marque</th>
+                <th>Policy</th>
+                <th>Include</th>
+                <th>Permissions</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td>
-                  <b>Conta</b>
+                  <b>Account</b>
                 </td>
-                <td>a sua conta</td>
+                <td>your account</td>
                 <td>
-                  <b>Cloudflare Tunnel: Editar</b> (pesquise <code>tunnel</code>
+                  <b>Cloudflare Tunnel: Edit</b> (search for <code>tunnel</code>
                   )
                 </td>
               </tr>
               <tr>
                 <td>
-                  <b>Zona</b>
+                  <b>Zone</b>
                 </td>
                 <td>
-                  <b>Zona específica</b> e o seu domínio
+                  <b>Specific zone</b> and your domain
                 </td>
                 <td>
-                  <b>DNS: Editar</b> e <b>Zona: Lido</b>
+                  <b>DNS: Edit</b> and <b>Zone: Read</b>
                 </td>
               </tr>
             </tbody>
@@ -107,104 +106,94 @@ export function CloudflareSetupGuide({ defaultOpen = false }: Props) {
 
           <ol className="list-decimal space-y-1 pl-5" start={4}>
             <li>
-              Para criar a segunda política, feche o bloco da primeira pelo{' '}
-              <b>X</b> do título e clique em{' '}
-              <b>Adicionar nova política &gt; política de zona</b>.
+              To add the second policy, close the first one with the <b>X</b> of
+              its title and click <b>Add new policy &gt; zone policy</b>.
             </li>
             <li>
-              Clique em <b>Continuar até o resumo</b> e depois em{' '}
-              <b>Criar token</b>.
+              Click <b>Continue to summary</b>, then <b>Create token</b>.
             </li>
             <li>
-              Copie o token e cole no campo <i>API token</i>.{' '}
-              <b>Ele só aparece uma vez.</b>
+              Copy the token and paste it in the <i>API token</i> field.{' '}
+              <b>It is only shown once.</b>
             </li>
           </ol>
 
           <TextTip color="orange">
-            Erro mais comum: marcar DNS dentro da política de <b>conta</b>. A
-            permissão de DNS do domínio só existe na política de <b>zona</b>.
-            Sem ela, o Portainer mostra o erro 9109.
+            Most common mistake: checking DNS inside the <b>account</b> policy.
+            The DNS permission of the domain only exists in the <b>zone</b>{' '}
+            policy. Without it, saving fails with error 9109.
           </TextTip>
 
           <ScreenshotGroup
-            label="Ver prints de cada tela do token"
+            label="Show screenshots of each token screen"
             images={[
-              { src: tokenList, alt: '1. Lista de tokens de API' },
-              { src: tokenCreate, alt: '2. Criar token: começar do zero' },
+              { src: tokenList, alt: '1. API tokens list' },
+              { src: tokenCreate, alt: '2. Create custom token' },
               {
                 src: tokenAccountPolicy,
-                alt: '3. Política de conta com Cloudflare Tunnel: Editar',
+                alt: '3. Account policy with Cloudflare Tunnel: Edit',
               },
-              {
-                src: tokenAddZonePolicy,
-                alt: '4. Adicionar nova política de zona',
-              },
-              { src: tokenSpecificZone, alt: '5. Zona específica' },
-              {
-                src: tokenZonePermissions,
-                alt: '6. DNS: Editar e Zona: Lido',
-              },
+              { src: tokenAddZonePolicy, alt: '4. Add a zone policy' },
+              { src: tokenSpecificZone, alt: '5. Specific zone' },
+              { src: tokenZonePermissions, alt: '6. DNS: Edit and Zone: Read' },
             ]}
           />
-          <Screenshot
-            src={tokenFinalPolicies}
-            alt="Como as políticas devem ficar no final"
-          />
+          <Screenshot src={tokenFinalPolicies} alt="Final token policies" />
           <Done>
-            A tela do token mostra 2 políticas: <b>Conta</b> (Cloudflare Tunnel)
-            e <b>Zona</b> (DNS e Zone).
+            The token shows 2 policies: <b>Account</b> (Cloudflare Tunnel) and{' '}
+            <b>Zone</b> (DNS and Zone).
           </Done>
         </Step>
 
-        <Step number={3} title="Salve: o Portainer cria o túnel para você">
+        <Step number={3} title="Save: Portainer creates the tunnel">
           <p>
-            Deixe o campo <i>Tunnel ID</i> <b>vazio</b> e clique em{' '}
-            <b>Save and validate</b>. O Portainer testa o token e o domínio e
-            cria na Cloudflare um túnel chamado <code>portainer</code>. Você não
-            precisa abrir a tela de túneis da Cloudflare.
+            Leave <i>Tunnel ID</i> <b>empty</b> and click{' '}
+            <b>Save and validate</b>. Portainer checks the token and the domain
+            and creates a tunnel named <code>portainer</code> in Cloudflare. You
+            do not need to open the Cloudflare tunnels page.
           </p>
           <Done>
-            Aparece em verde <b>Connected to zone &lt;seu domínio&gt;</b> e,
-            abaixo do formulário, o bloco <b>Conector do túnel</b>.
+            <b>Connected to zone &lt;your domain&gt;</b> shows in green, and the{' '}
+            <b>Tunnel connector</b> block appears below the form.
           </Done>
         </Step>
 
-        <Step number={4} title="Inicie o conector com um clique">
+        <Step number={4} title="Start the connector in one click">
           <p>
-            No bloco <b>Conector do túnel</b>, escolha o ambiente Docker onde
-            estão os seus containers e clique em <b>Iniciar conector</b>. O
-            Portainer baixa a imagem e cria o container{' '}
-            <code>{CONNECTOR_NAME}</code> na rede{' '}
-            <code>{CONNECTOR_NETWORK}</code>, já com o token do túnel. Nada de
-            terminal.
+            In the <b>Tunnel connector</b> block, pick the Docker environment
+            running your containers and click <b>Start connector</b>. Portainer
+            pulls the image and creates the <code>{CONNECTOR_NAME}</code>{' '}
+            container on the <code>{CONNECTOR_NETWORK}</code> network with the
+            tunnel token. No terminal needed.
           </p>
           <Done>
-            O status do túnel muda de <b>Aguardando conector</b> para{' '}
-            <b>Conectado</b> (leva alguns segundos).
+            The tunnel status switches from <b>Waiting for connector</b> to{' '}
+            <b>Connected</b> within a few seconds.
           </Done>
         </Step>
 
-        <Step number={5} title="Publique um container">
+        <Step number={5} title="Publish a container">
           <ol className="list-decimal space-y-1 pl-5">
             <li>
-              Abra <b>Containers</b> e clique no container que você quer expor.
+              Open <b>Containers</b> and click the container to expose.
             </li>
             <li>
-              No bloco <b>Cloudflare Tunnel</b>, digite o subdomínio (por
-              exemplo <code>meuapp</code>) e a porta do app dentro do container.
+              In the <b>Cloudflare Tunnel</b> block, type the subdomain (e.g.{' '}
+              <code>myapp</code>) and the port the app listens on inside the
+              container.
             </li>
             <li>
-              Deixe ligada a opção <b>Join &quot;{CONNECTOR_NAME}&quot;</b>: o
-              Portainer coloca o conector na rede do container sozinho.
+              Keep <b>Join &quot;{CONNECTOR_NAME}&quot;</b> enabled: Portainer
+              puts the connector and the container on a shared network.
             </li>
             <li>
-              Clique em <b>Publish on Cloudflare</b>.
+              Click <b>Publish on Cloudflare</b>.
             </li>
           </ol>
           <Done>
-            O endereço <code>https://meuapp.&lt;seu domínio&gt;</code> aparece
-            na tabela e abre o app. Para despublicar, clique em <b>Remove</b>.
+            <code>https://myapp.&lt;your domain&gt;</code> shows in the table
+            and opens the app. All routes can be managed in{' '}
+            <b>Administration &gt; Cloudflare Tunnel</b>.
           </Done>
         </Step>
 
@@ -220,43 +209,42 @@ function Overview() {
   return (
     <div className="space-y-2">
       <p>
-        <b>Como funciona:</b> um container <code>cloudflared</code> roda no seu
-        servidor e mantém uma conexão de saída com a Cloudflare. Quando você
-        publica um container, o Portainer cria o subdomínio e diz ao túnel para
-        mandar o tráfego até esse container. Não precisa abrir portas no
-        roteador.
+        <b>How it works:</b> a <code>cloudflared</code> container runs on your
+        server and keeps an outbound connection to Cloudflare. When you publish
+        a container, Portainer creates the subdomain and tells the tunnel to
+        forward its traffic to that container. No port needs to be opened.
       </p>
       <p>
-        Você só copia 3 valores da Cloudflare. O túnel e o conector o Portainer
-        cria sozinho:
+        You only copy 3 values from Cloudflare. Portainer creates the tunnel and
+        the connector:
       </p>
       <table className="table-bordered !mb-0 table max-w-3xl">
         <thead>
           <tr>
-            <th>Campo</th>
-            <th>Onde está</th>
-            <th>Passo</th>
+            <th>Field</th>
+            <th>Where to find it</th>
+            <th>Step</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Account ID</td>
-            <td>Domínios &gt; seu domínio &gt; bloco API</td>
+            <td>Domains &gt; your domain &gt; API block</td>
             <td>1</td>
           </tr>
           <tr>
             <td>Zone ID</td>
-            <td>Domínios &gt; seu domínio &gt; bloco API</td>
+            <td>Domains &gt; your domain &gt; API block</td>
             <td>1</td>
           </tr>
           <tr>
             <td>API token</td>
-            <td>Perfil &gt; Tokens de API &gt; Criar token</td>
+            <td>Profile &gt; API Tokens &gt; Create token</td>
             <td>2</td>
           </tr>
           <tr>
             <td>Tunnel ID</td>
-            <td>deixe vazio, o Portainer cria</td>
+            <td>leave empty, Portainer creates it</td>
             <td>3</td>
           </tr>
         </tbody>
@@ -269,31 +257,31 @@ function Advanced() {
   return (
     <details className="rounded border border-solid border-gray-5 px-3 py-2">
       <summary className="cursor-pointer font-medium">
-        Opcional: usar um túnel que já existe ou subir o conector pelo terminal
+        Optional: reuse an existing tunnel or run the connector from a terminal
       </summary>
       <div className="mt-2 space-y-2">
         <p>
-          <b>Túnel existente:</b> em <b>Rede &gt; Túneis</b>, copie o{' '}
-          <b>ID do túnel</b> e cole no campo <i>Tunnel ID</i>. O túnel precisa
-          ter sido criado pelo painel (não pelo comando{' '}
-          <code>cloudflared tunnel create</code>). Prefira um túnel só para o
+          <b>Existing tunnel:</b> in <b>Networks &gt; Tunnels</b>, copy the{' '}
+          <b>Tunnel ID</b> and paste it in the <i>Tunnel ID</i> field. The
+          tunnel must have been created from the dashboard (not with{' '}
+          <code>cloudflared tunnel create</code>). Prefer a tunnel dedicated to
           Portainer.
         </p>
         <p>
-          Na tela de criação de túnel da Cloudflare, você não precisa esperar a
-          mensagem &quot;Aguardando conexão&quot;: copie o ID e pode sair da
-          tela. O botão <b>Iniciar conector</b> faz o resto.
+          On the Cloudflare tunnel creation page, you do not need to wait for
+          the connection: copy the ID and leave the page. The{' '}
+          <b>Start connector</b> button does the rest.
         </p>
-        <Screenshot src={tunnelCreate} alt="Tela de criação do túnel" />
+        <Screenshot src={tunnelCreate} alt="Tunnel creation page" />
         <p>
-          <b>Conector pelo terminal:</b> se preferir não usar o botão, rode no
-          servidor os comandos abaixo, trocando{' '}
-          <code>&lt;TOKEN_DO_TUNEL&gt;</code> pelo texto que vem depois de{' '}
-          <code>--token</code> no comando Docker da tela do túnel.
+          <b>Connector from a terminal:</b> instead of the button, run the
+          commands below on the server, replacing{' '}
+          <code>&lt;TUNNEL_TOKEN&gt;</code> with the value after{' '}
+          <code>--token</code> in the Docker command of the tunnel page.
         </p>
         <Command text={NETWORK_COMMAND} />
         <Command text={CONNECTOR_COMMAND} />
-        <Screenshot src={tunnelConnected} alt="Túnel íntegro na Cloudflare" />
+        <Screenshot src={tunnelConnected} alt="Healthy tunnel in Cloudflare" />
       </div>
     </details>
   );
@@ -302,29 +290,29 @@ function Advanced() {
 function Troubleshooting() {
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-semibold">Deu erro?</h4>
+      <h4 className="text-sm font-semibold">Something went wrong?</h4>
       <Problem title="Unauthorized to access requested resource (code 9109)">
-        Falta permissão no token. Quase sempre é a política de <b>zona</b> com{' '}
-        <b>DNS: Editar</b> (passo 2), ou o domínio escolhido no token não é o
-        mesmo do Zone ID. Edite o token em{' '}
-        <b>Tokens de API &gt; ⋯ &gt; Editar</b> (o valor do token não muda) e
-        salve de novo aqui.
+        The token lacks a permission, almost always the <b>zone</b> policy with{' '}
+        <b>DNS: Edit</b> (step 2), or the domain selected in the token is not
+        the one of the Zone ID. Edit the token in{' '}
+        <b>API Tokens &gt; ⋯ &gt; Edit</b> (its value does not change) and save
+        again here.
       </Problem>
-      <Problem title="Erro ao criar o túnel: nome já existe">
-        Já existe um túnel chamado <code>portainer</code> na sua conta. Copie o
-        ID dele em <b>Rede &gt; Túneis</b> e cole no campo <i>Tunnel ID</i>, ou
-        apague o túnel antigo.
+      <Problem title="Tunnel creation fails: name already exists">
+        A tunnel named <code>portainer</code> already exists in your account.
+        Copy its ID in <b>Networks &gt; Tunnels</b> and paste it in the{' '}
+        <i>Tunnel ID</i> field, or delete the old tunnel.
       </Problem>
-      <Problem title="O status fica em Aguardando conector ou Desconectado">
-        Clique em <b>Recriar conector</b>. Se continuar, veja os logs do
-        container <code>{CONNECTOR_NAME}</code> em <b>Containers</b>. O normal é
-        aparecer <code>Registered tunnel connection</code>. O servidor precisa
-        de acesso de saída à internet (porta 7844).
+      <Problem title="The status stays on Waiting for connector or Down">
+        Click <b>Recreate connector</b>. If it persists, check the logs of the{' '}
+        <code>{CONNECTOR_NAME}</code> container in <b>Containers</b>: they
+        should show <code>Registered tunnel connection</code>. The server needs
+        outbound internet access (port 7844).
       </Problem>
-      <Problem title="O subdomínio abre, mas dá erro 502">
-        O conector não alcança o container. Confira a porta informada e se o
-        container está numa rede criada por você (a rede <code>bridge</code>{' '}
-        padrão não funciona).
+      <Problem title="The subdomain opens with a 502 error">
+        The connector cannot reach the container. Check the port and that the
+        container is on a user-defined network (the default <code>bridge</code>{' '}
+        network does not resolve container names).
       </Problem>
     </div>
   );
@@ -351,7 +339,7 @@ function Step({
 function Done({ children }: { children: ReactNode }) {
   return (
     <TextTip color="green">
-      <b>Pronto quando:</b> {children}
+      <b>Done when:</b> {children}
     </TextTip>
   );
 }
@@ -380,7 +368,7 @@ function Command({ text }: { text: string }) {
         color="light"
         data-cy="cloudflare-guide-copy-command"
       >
-        Copiar
+        Copy
       </CopyButton>
     </div>
   );
@@ -390,7 +378,7 @@ function Screenshot({ src, alt }: { src: string; alt: string }) {
   return (
     <details>
       <summary className="cursor-pointer text-xs text-blue-8">
-        Ver print: {alt}
+        Show screenshot: {alt}
       </summary>
       <ScreenshotImage src={src} alt={alt} />
     </details>
