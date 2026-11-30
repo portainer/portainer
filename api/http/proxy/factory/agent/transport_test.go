@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/testhelpers"
 
 	"github.com/stretchr/testify/require"
@@ -96,4 +97,43 @@ func TestTransport_roundTrip_SignatureFailurePropagatesOutsideFIPSMode(t *testin
 	}
 
 	require.ErrorContains(t, err, "signature failure")
+}
+
+func TestKubernetesTransport_RoundTrip_SendsServiceAccountToken(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	tests := []struct {
+		name  string
+		token string
+	}{
+		{name: "sends the user's token", token: "user-sa-token"},
+		{name: "sends an empty token for an administrator", token: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var capturedHeaders http.Header
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				capturedHeaders = r.Header.Clone()
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			transport := NewKubernetesTransport(testhelpers.NewSignatureService(t), &http.Transport{}, test.token)
+
+			request := httptest.NewRequest(http.MethodGet, server.URL, nil)
+			request.RequestURI = ""
+			request.Header.Set(portainer.PortainerAgentKubernetesSATokenHeader, "caller-supplied-token")
+
+			resp, err := transport.RoundTrip(request)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			require.Equal(t, test.token, capturedHeaders.Get(portainer.PortainerAgentKubernetesSATokenHeader))
+			assertAgentSignatureHeaders(t, capturedHeaders, true)
+		})
+	}
 }

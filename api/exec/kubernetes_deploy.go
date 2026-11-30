@@ -89,7 +89,7 @@ func (deployer *KubernetesDeployer) command(ctx context.Context, operation strin
 
 	serverURL := libkubectl.InClusterServerURL
 	if endpoint.Type == portainer.AgentOnKubernetesEnvironment || endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment {
-		url, proxy, err := deployer.getAgentURL(endpoint)
+		url, proxy, err := deployer.getAgentURL(endpoint, token)
 		if err != nil {
 			return "", errors.WithMessage(err, "failed generating endpoint URL")
 		}
@@ -122,8 +122,8 @@ func (deployer *KubernetesDeployer) command(ctx context.Context, operation strin
 	return output, nil
 }
 
-func (deployer *KubernetesDeployer) getAgentURL(endpoint *portainer.Endpoint) (string, *factory.ProxyServer, error) {
-	proxy, err := deployer.proxyManager.CreateAgentProxyServer(endpoint)
+func (deployer *KubernetesDeployer) getAgentURL(endpoint *portainer.Endpoint, token string) (string, *factory.ProxyServer, error) {
+	proxy, err := deployer.proxyManager.CreateKubernetesDeployerAgentProxyServer(endpoint, token)
 	if err != nil {
 		return "", nil, err
 	}

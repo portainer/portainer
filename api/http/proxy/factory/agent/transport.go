@@ -43,3 +43,27 @@ func (transport *Transport) roundTrip(request *http.Request, fipsMode bool) (*ht
 
 	return transport.httpTransport.RoundTrip(request)
 }
+
+// KubernetesTransport is a Transport that also tells the agent which
+// Kubernetes ServiceAccount token to act as. Without it, the agent acts as its
+// own ServiceAccount.
+type KubernetesTransport struct {
+	*Transport
+	token string
+}
+
+// NewKubernetesTransport returns a new transport that sends signed requests to
+// a Portainer agent, carrying the given Kubernetes ServiceAccount token
+func NewKubernetesTransport(signatureService portainer.DigitalSignatureService, httpTransport *http.Transport, token string) *KubernetesTransport {
+	return &KubernetesTransport{
+		Transport: NewTransport(signatureService, httpTransport),
+		token:     token,
+	}
+}
+
+// RoundTrip is the implementation of the http.RoundTripper interface
+func (transport *KubernetesTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	request.Header.Set(portainer.PortainerAgentKubernetesSATokenHeader, transport.token)
+
+	return transport.Transport.RoundTrip(request)
+}

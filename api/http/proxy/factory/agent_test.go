@@ -1,0 +1,83 @@
+package factory
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/testhelpers"
+
+	"github.com/stretchr/testify/require"
+)
+
+// sendThroughAgentProxy sends a kubectl-style request, bearing the user's token
+// as Authorization, through proxyServer and returns the headers the agent got.
+func sendThroughAgentProxy(t *testing.T, agentHeaders <-chan http.Header, proxyServer *ProxyServer) http.Header {
+	t.Helper()
+
+	request, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/kubernetes/api/v1/namespaces", proxyServer.Port), nil)
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer user-sa-token")
+
+	resp, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	return <-agentHeaders
+}
+
+func newFakeAgent(t *testing.T) (*portainer.Endpoint, <-chan http.Header) {
+	t.Helper()
+
+	agentHeaders := make(chan http.Header, 1)
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agentHeaders <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(agent.Close)
+
+	endpoint := &portainer.Endpoint{
+		ID:   1,
+		Type: portainer.AgentOnKubernetesEnvironment,
+		URL:  strings.TrimPrefix(agent.URL, "http://"),
+	}
+
+	return endpoint, agentHeaders
+}
+
+func TestNewKubernetesDeployerAgentProxy_ForwardsServiceAccountToken(t *testing.T) {
+	t.Parallel()
+
+	endpoint, agentHeaders := newFakeAgent(t)
+	factory := &ProxyFactory{signatureService: testhelpers.NewSignatureService(t)}
+
+	proxyServer, err := factory.NewKubernetesDeployerAgentProxy(endpoint, "user-sa-token")
+	require.NoError(t, err)
+	defer proxyServer.Close()
+
+	headers := sendThroughAgentProxy(t, agentHeaders, proxyServer)
+
+	require.Equal(t, "user-sa-token", headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
+	require.Empty(t, headers.Get("Authorization"))
+	require.NotEmpty(t, headers.Get(portainer.PortainerAgentSignatureHeader))
+}
+
+func TestNewAgentProxy_SendsNoServiceAccountToken(t *testing.T) {
+	t.Parallel()
+
+	endpoint, agentHeaders := newFakeAgent(t)
+	factory := &ProxyFactory{signatureService: testhelpers.NewSignatureService(t)}
+
+	proxyServer, err := factory.NewAgentProxy(endpoint)
+	require.NoError(t, err)
+	defer proxyServer.Close()
+
+	headers := sendThroughAgentProxy(t, agentHeaders, proxyServer)
+
+	require.Empty(t, headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
+	require.Empty(t, headers.Get("Authorization"))
+}

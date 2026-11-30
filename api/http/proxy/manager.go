@@ -61,6 +61,18 @@ func (manager *Manager) CreateAgentProxyServer(endpoint *portainer.Endpoint) (*f
 	return manager.proxyFactory.NewAgentProxy(endpoint)
 }
 
+// CreateKubernetesDeployerAgentProxyServer creates a new local HTTP reverse
+// proxy that sends the given, already-resolved Kubernetes ServiceAccount token
+// to the agent, so the agent proxies the request as that identity instead of
+// falling back to its own credentials.
+func (manager *Manager) CreateKubernetesDeployerAgentProxyServer(endpoint *portainer.Endpoint, token string) (*factory.ProxyServer, error) {
+	if manager.proxyFactory == nil {
+		return nil, ErrProxyFactoryNotInitialized
+	}
+
+	return manager.proxyFactory.NewKubernetesDeployerAgentProxy(endpoint, token)
+}
+
 // GetEndpointProxy returns the proxy associated to a key
 func (manager *Manager) GetEndpointProxy(endpoint *portainer.Endpoint) http.Handler {
 	proxy, ok := manager.endpointProxies.Load(strconv.Itoa(int(endpoint.ID)))

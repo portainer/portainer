@@ -4,7 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/proxy"
+	"github.com/portainer/portainer/pkg/fips"
+	"github.com/portainer/portainer/pkg/testhelpers"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -178,4 +186,44 @@ func TestExecuteKubectlOperation_UnsupportedOperation(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported operation")
+}
+
+func TestKubernetesDeployer_getAgentURL_SendsTheUserTokenToTheAgent(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	agentHeaders := make(chan http.Header, 1)
+	agentPaths := make(chan string, 1)
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agentHeaders <- r.Header.Clone()
+		agentPaths <- r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer agent.Close()
+
+	proxyManager := proxy.NewManager(nil)
+	proxyManager.NewProxyFactory(nil, testhelpers.NewSignatureService(t), nil, nil, nil, nil, nil, nil, nil)
+	deployer := &KubernetesDeployer{proxyManager: proxyManager}
+
+	endpoint := &portainer.Endpoint{
+		ID:   1,
+		Type: portainer.AgentOnKubernetesEnvironment,
+		URL:  strings.TrimPrefix(agent.URL, "http://"),
+	}
+
+	agentURL, proxyServer, err := deployer.getAgentURL(endpoint, "user-sa-token")
+	require.NoError(t, err)
+	defer proxyServer.Close()
+
+	request, err := http.NewRequest(http.MethodGet, agentURL+"/api/v1/namespaces", nil)
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer user-sa-token")
+
+	resp, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	headers := <-agentHeaders
+	assert.Equal(t, "/kubernetes/api/v1/namespaces", <-agentPaths)
+	assert.Equal(t, "user-sa-token", headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
 }
