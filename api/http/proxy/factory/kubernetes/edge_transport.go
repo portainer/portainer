@@ -11,6 +11,8 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 )
 
+const edgeTransportMaxIdleConnsPerHost = 64
+
 type edgeTransport struct {
 	*baseTransport
 	signatureService     portainer.DigitalSignatureService
@@ -19,17 +21,24 @@ type edgeTransport struct {
 
 // NewAgentTransport returns a new transport that can be used to send signed requests to a Portainer Edge agent
 func NewEdgeTransport(dataStore dataservices.DataStore, signatureService portainer.DigitalSignatureService, reverseTunnelService portainer.ReverseTunnelService, endpoint *portainer.Endpoint, tokenManager *tokenManager, k8sClientFactory *cli.ClientFactory, jwtService portainer.JWTService) *edgeTransport {
+	httpTransport := ssrf.NewInternalTransport(nil)
+	httpTransport.MaxIdleConnsPerHost = edgeTransportMaxIdleConnsPerHost
+
 	transport := &edgeTransport{
 		reverseTunnelService: reverseTunnelService,
 		signatureService:     signatureService,
 		baseTransport: newBaseTransport(
-			ssrf.NewInternalTransport(nil),
+			httpTransport,
 			tokenManager,
 			endpoint,
 			k8sClientFactory,
 			dataStore,
 			jwtService,
 		),
+	}
+
+	transport.waitForTunnel = func() (string, error) {
+		return reverseTunnelService.TunnelAddr(endpoint)
 	}
 
 	return transport

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
+	portainer "github.com/portainer/portainer/api"
 	models "github.com/portainer/portainer/api/http/models/kubernetes"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -50,22 +52,55 @@ func (handler *Handler) getKubernetesNamespaces(w http.ResponseWriter, r *http.R
 		return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to get a Kubernetes client for the user. Error: ", httpErr)
 	}
 
-	namespaces, err := cli.GetNamespaces()
-	if err != nil {
-		log.Error().Err(err).Str("context", "GetKubernetesNamespaces").Msg("Unable to retrieve namespaces from the Kubernetes cluster")
-		return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to retrieve namespaces from the Kubernetes cluster. Error: ", err)
-	}
+	var (
+		namespaces        map[string]portainer.K8sNamespaceInfo
+		namespacesErr     error
+		events            []models.K8sEvent
+		eventsErr         error
+		resourceQuotas    *[]corev1.ResourceQuota
+		resourceQuotasErr error
+		wg                sync.WaitGroup
+	)
+
+	wg.Go(func() {
+		namespaces, namespacesErr = cli.GetNamespaces()
+	})
 
 	if withUnhealthyEvents {
-		namespaces, err = cli.CombineNamespacesWithUnhealthyEvents(namespaces)
-		if err != nil {
-			log.Error().Err(err).Str("context", "GetKubernetesNamespaces").Msg("Unable to combine namespaces with unhealthy events")
-			return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to combine namespaces with unhealthy events. Error: ", err)
-		}
+		wg.Go(func() {
+			events, eventsErr = cli.GetEvents("", "")
+		})
 	}
 
 	if withResourceQuota {
-		return cli.CombineNamespacesWithResourceQuotas(namespaces, w)
+		wg.Go(func() {
+			resourceQuotas, resourceQuotasErr = cli.GetResourceQuotas("")
+		})
+	}
+
+	wg.Wait()
+
+	if namespacesErr != nil {
+		log.Error().Err(namespacesErr).Str("context", "GetKubernetesNamespaces").Msg("Unable to retrieve namespaces from the Kubernetes cluster")
+		return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to retrieve namespaces from the Kubernetes cluster. Error: ", namespacesErr)
+	}
+
+	if eventsErr != nil && !k8serrors.IsNotFound(eventsErr) {
+		log.Error().Err(eventsErr).Str("context", "GetKubernetesNamespaces").Msg("Unable to combine namespaces with unhealthy events")
+		return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to combine namespaces with unhealthy events. Error: ", eventsErr)
+	}
+
+	if resourceQuotasErr != nil && !k8serrors.IsNotFound(resourceQuotasErr) {
+		log.Error().Err(resourceQuotasErr).Str("context", "GetKubernetesNamespaces").Msg("Unable to retrieve resource quotas from the Kubernetes cluster")
+		return httperror.InternalServerError("an error occurred during the GetKubernetesNamespaces operation, unable to retrieve resource quotas from the Kubernetes cluster. Error: ", resourceQuotasErr)
+	}
+
+	if withUnhealthyEvents {
+		namespaces = cli.CombineNamespacesWithUnhealthyEvents(namespaces, events)
+	}
+
+	if withResourceQuota {
+		return cli.CombineNamespacesWithResourceQuotas(namespaces, resourceQuotas, w)
 	}
 
 	return response.JSON(w, cli.ConvertNamespaceMapToSlice(namespaces))

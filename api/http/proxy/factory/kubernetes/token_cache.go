@@ -1,10 +1,19 @@
 package kubernetes
 
 import (
+	"errors"
+	"strconv"
 	"sync"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
+
+	"golang.org/x/sync/singleflight"
 )
+
+const userServiceAccountTokenRequestTimeout = 30 * time.Second
+
+var errUserServiceAccountTokenRequestTimeout = errors.New("timed out requesting the user's service account token")
 
 // TokenCacheManager represents a service used to manage multiple tokenCache objects.
 type TokenCacheManager struct {
@@ -15,6 +24,10 @@ type TokenCacheManager struct {
 type tokenCache struct {
 	userTokenCache map[portainer.UserID]string
 	mu             sync.Mutex
+	fetchMu        sync.Mutex
+	generation     uint64
+	requests       singleflight.Group
+	timeout        time.Duration
 }
 
 // NewTokenCacheManager returns a pointer to a new instance of TokenCacheManager
@@ -37,6 +50,7 @@ func (manager *TokenCacheManager) GetOrCreateTokenCache(endpointID portainer.End
 
 	tc := &tokenCache{
 		userTokenCache: make(map[portainer.UserID]string),
+		timeout:        userServiceAccountTokenRequestTimeout,
 	}
 
 	manager.tokenCaches[endpointID] = tc
@@ -54,25 +68,63 @@ func (manager *TokenCacheManager) RemoveUserFromCache(userID portainer.UserID) {
 }
 
 func (cache *tokenCache) getOrAddToken(userID portainer.UserID, tokenGetFunc func() (string, error)) (string, error) {
+	token, generation, ok := cache.cachedToken(userID)
+	if ok {
+		return token, nil
+	}
+
+	key := strconv.Itoa(int(userID)) + "/" + strconv.FormatUint(generation, 10)
+	request := cache.requests.DoChan(key, func() (any, error) {
+		return cache.fetchToken(userID, generation, tokenGetFunc)
+	})
+
+	select {
+	case result := <-request:
+		if result.Err != nil {
+			return "", result.Err
+		}
+
+		return result.Val.(string), nil
+	case <-time.After(cache.timeout):
+		return "", errUserServiceAccountTokenRequestTimeout
+	}
+}
+
+func (cache *tokenCache) cachedToken(userID portainer.UserID) (string, uint64, bool) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
-	if tok, ok := cache.userTokenCache[userID]; ok {
-		return tok, nil
+	token, ok := cache.userTokenCache[userID]
+
+	return token, cache.generation, ok
+}
+
+func (cache *tokenCache) fetchToken(userID portainer.UserID, generation uint64, tokenGetFunc func() (string, error)) (string, error) {
+	cache.fetchMu.Lock()
+	defer cache.fetchMu.Unlock()
+
+	if token, _, ok := cache.cachedToken(userID); ok {
+		return token, nil
 	}
 
-	tok, err := tokenGetFunc()
+	token, err := tokenGetFunc()
 	if err != nil {
 		return "", err
 	}
 
-	cache.userTokenCache[userID] = tok
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
 
-	return tok, nil
+	if cache.generation == generation {
+		cache.userTokenCache[userID] = token
+	}
+
+	return token, nil
 }
 
 func (cache *tokenCache) removeToken(userID portainer.UserID) {
 	cache.mu.Lock()
+	cache.generation++
 	delete(cache.userTokenCache, userID)
 	cache.mu.Unlock()
 }

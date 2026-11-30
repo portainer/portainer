@@ -12,6 +12,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/errgroup"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -272,57 +273,116 @@ func (kcl *KubeClient) fetchAllApplicationsListResources(namespace string, podLi
 
 // fetchResourcesWithOwnerReferences fetches pods and other resources based on owner references
 func (kcl *KubeClient) fetchResourcesWithOwnerReferences(namespace string, podListOptions metav1.ListOptions, includeStatefulSets, includeDaemonSets bool) (PortainerApplicationResources, error) {
-	pods, err := kcl.cli.CoreV1().Pods(namespace).List(context.Background(), podListOptions)
-	if err != nil {
+	var (
+		portainerApplicationResources PortainerApplicationResources
+		podsNotFound                  bool
+	)
+
+	g, ctx := errgroup.WithContext(context.Background())
+
+	g.Go(func() error {
+		pods, err := kcl.cli.CoreV1().Pods(namespace).List(ctx, podListOptions)
 		if k8serrors.IsNotFound(err) {
-			return PortainerApplicationResources{}, nil
+			podsNotFound = true
+
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("unable to list pods across the cluster: %w", err)
 		}
-		return PortainerApplicationResources{}, fmt.Errorf("unable to list pods across the cluster: %w", err)
-	}
 
-	portainerApplicationResources := PortainerApplicationResources{Pods: pods.Items}
+		portainerApplicationResources.Pods = pods.Items
 
-	replicaSets, err := kcl.cli.AppsV1().ReplicaSets(namespace).List(context.Background(), metav1.ListOptions{})
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return PortainerApplicationResources{}, fmt.Errorf("unable to list replica sets across the cluster: %w", err)
-	}
-	portainerApplicationResources.ReplicaSets = replicaSets.Items
+		return nil
+	})
 
-	deployments, err := kcl.cli.AppsV1().Deployments(namespace).List(context.Background(), metav1.ListOptions{})
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return PortainerApplicationResources{}, fmt.Errorf("unable to list deployments across the cluster: %w", err)
-	}
-	portainerApplicationResources.Deployments = deployments.Items
+	g.Go(func() error {
+		replicaSets, err := kcl.cli.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return ignoreNotFound(err, "replica sets")
+		}
+
+		portainerApplicationResources.ReplicaSets = replicaSets.Items
+
+		return nil
+	})
+
+	g.Go(func() error {
+		deployments, err := kcl.cli.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return ignoreNotFound(err, "deployments")
+		}
+
+		portainerApplicationResources.Deployments = deployments.Items
+
+		return nil
+	})
 
 	if includeStatefulSets {
-		statefulSets, err := kcl.cli.AppsV1().StatefulSets(namespace).List(context.Background(), metav1.ListOptions{})
-		if err != nil && !k8serrors.IsNotFound(err) {
-			return PortainerApplicationResources{}, fmt.Errorf("unable to list stateful sets across the cluster: %w", err)
-		}
-		portainerApplicationResources.StatefulSets = statefulSets.Items
+		g.Go(func() error {
+			statefulSets, err := kcl.cli.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return ignoreNotFound(err, "stateful sets")
+			}
+
+			portainerApplicationResources.StatefulSets = statefulSets.Items
+
+			return nil
+		})
 	}
 
 	if includeDaemonSets {
-		daemonSets, err := kcl.cli.AppsV1().DaemonSets(namespace).List(context.Background(), metav1.ListOptions{})
-		if err != nil && !k8serrors.IsNotFound(err) {
-			return PortainerApplicationResources{}, fmt.Errorf("unable to list daemon sets across the cluster: %w", err)
+		g.Go(func() error {
+			daemonSets, err := kcl.cli.AppsV1().DaemonSets(namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return ignoreNotFound(err, "daemon sets")
+			}
+
+			portainerApplicationResources.DaemonSets = daemonSets.Items
+
+			return nil
+		})
+	}
+
+	g.Go(func() error {
+		services, err := kcl.cli.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return ignoreNotFound(err, "services")
 		}
-		portainerApplicationResources.DaemonSets = daemonSets.Items
+
+		portainerApplicationResources.Services = services.Items
+
+		return nil
+	})
+
+	g.Go(func() error {
+		hpas, err := kcl.cli.AutoscalingV2().HorizontalPodAutoscalers(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return ignoreNotFound(err, "horizontal pod autoscalers")
+		}
+
+		portainerApplicationResources.HorizontalPodAutoscalers = hpas.Items
+
+		return nil
+	})
+
+	err := g.Wait()
+	if podsNotFound {
+		return PortainerApplicationResources{}, nil
 	}
 
-	services, err := kcl.cli.CoreV1().Services(namespace).List(context.Background(), metav1.ListOptions{})
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return PortainerApplicationResources{}, fmt.Errorf("unable to list services across the cluster: %w", err)
+	if err != nil {
+		return PortainerApplicationResources{}, err
 	}
-	portainerApplicationResources.Services = services.Items
-
-	hpas, err := kcl.cli.AutoscalingV2().HorizontalPodAutoscalers(namespace).List(context.Background(), metav1.ListOptions{})
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return PortainerApplicationResources{}, fmt.Errorf("unable to list horizontal pod autoscalers across the cluster: %w", err)
-	}
-	portainerApplicationResources.HorizontalPodAutoscalers = hpas.Items
 
 	return portainerApplicationResources, nil
+}
+
+func ignoreNotFound(err error, resources string) error {
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
+
+	return fmt.Errorf("unable to list %s across the cluster: %w", resources, err)
 }
 
 // isPodUsingConfigMap checks if a pod is using a specific ConfigMap

@@ -1,6 +1,9 @@
 package kubernetes
 
 import (
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -467,4 +471,93 @@ func TestProxyPortainerConfigUpdate(t *testing.T) {
 			assert.Equal(t, tt.expectRefreshed, len(kcl.setupUserIDs) > 0, "service accounts should only be rebuilt after an accepted write")
 		})
 	}
+}
+
+func TestBaseTransportSendRequestWaitsForTheTunnel(t *testing.T) {
+	t.Parallel()
+
+	f := func(tunnelUp, reopensOnNewPort, canWait bool, body io.Reader, waitErr error, wantWaits int, wantErr bool) {
+		t.Helper()
+
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(server.Close)
+
+		addr := server.Listener.Addr().String()
+
+		// Until the tunnel is up nothing listens on its port, so dialing it is refused
+		bringTunnelUp := func() (string, error) {
+			listenAddr := addr
+			if reopensOnNewPort {
+				listenAddr = "127.0.0.1:0"
+			}
+
+			listener, err := net.Listen("tcp", listenAddr)
+			if err != nil {
+				return "", err
+			}
+
+			server.Listener = listener
+			server.Start()
+
+			return listener.Addr().String(), nil
+		}
+
+		if tunnelUp {
+			server.Start()
+		} else {
+			err := server.Listener.Close()
+			require.NoError(t, err)
+		}
+
+		waits := 0
+		transport := &baseTransport{httpTransport: ssrf.NewTransport(nil)}
+		if canWait {
+			transport.waitForTunnel = func() (string, error) {
+				waits++
+				if waitErr != nil {
+					return "", waitErr
+				}
+
+				return bringTunnelUp()
+			}
+		}
+
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/version", body)
+		require.NoError(t, err)
+
+		response, err := transport.sendRequest(request)
+		require.Equal(t, wantWaits, waits)
+
+		if wantErr {
+			require.Error(t, err)
+
+			return
+		}
+
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, response.StatusCode)
+
+		err = response.Body.Close()
+		require.NoError(t, err)
+	}
+
+	// The tunnel is up: the request goes through without waiting
+	f(true, false, true, nil, nil, 0, false)
+
+	// The tunnel is down: a request without a body waits for it and is retried
+	f(false, false, true, nil, nil, 1, false)
+
+	// The tunnel reopens on another port: the retry goes to the new port
+	f(false, true, true, nil, nil, 1, false)
+
+	// The tunnel is down: a request with a body is not retried, as its body may already be consumed
+	f(false, false, true, strings.NewReader("{}"), nil, 0, true)
+
+	// The tunnel is down and waiting for it fails: the error is returned
+	f(false, false, true, nil, errors.New("unable to open the tunnel"), 1, true)
+
+	// Transports that don't go through a tunnel never wait
+	f(false, false, false, nil, nil, 0, true)
 }

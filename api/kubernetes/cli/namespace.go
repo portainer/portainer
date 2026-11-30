@@ -369,16 +369,7 @@ func (kcl *KubeClient) DeleteNamespace(namespaceName string) (*corev1.Namespace,
 }
 
 // CombineNamespacesWithUnhealthyEvents combines namespaces with unhealthy events across all namespaces
-func (kcl *KubeClient) CombineNamespacesWithUnhealthyEvents(namespaces map[string]portainer.K8sNamespaceInfo) (map[string]portainer.K8sNamespaceInfo, error) {
-	allEvents, err := kcl.GetEvents("", "")
-	if err != nil && !k8serrors.IsNotFound(err) {
-		log.Error().
-			Str("context", "CombineNamespacesWithUnhealthyEvents").
-			Err(err).
-			Msg("unable to retrieve unhealthy events from the Kubernetes for an admin user")
-		return nil, err
-	}
-
+func (kcl *KubeClient) CombineNamespacesWithUnhealthyEvents(namespaces map[string]portainer.K8sNamespaceInfo, allEvents []models.K8sEvent) map[string]portainer.K8sNamespaceInfo {
 	unhealthyEventCounts := make(map[string]int)
 	for _, event := range allEvents {
 		if event.Type == "Warning" {
@@ -393,21 +384,12 @@ func (kcl *KubeClient) CombineNamespacesWithUnhealthyEvents(namespaces map[strin
 		}
 	}
 
-	return namespaces, nil
+	return namespaces
 }
 
 // CombineNamespacesWithResourceQuotas combines namespaces with resource quotas where matching is based on "portainer-rq-"+namespace.Name
-func (kcl *KubeClient) CombineNamespacesWithResourceQuotas(namespaces map[string]portainer.K8sNamespaceInfo, w http.ResponseWriter) *httperror.HandlerError {
-	resourceQuotas, err := kcl.GetResourceQuotas("")
-	if err != nil && !k8serrors.IsNotFound(err) {
-		log.Error().
-			Str("context", "CombineNamespacesWithResourceQuotas").
-			Err(err).
-			Msg("unable to retrieve resource quotas from the Kubernetes for an admin user")
-		return httperror.InternalServerError("an error occurred during the CombineNamespacesWithResourceQuotas operation, unable to retrieve resource quotas from the Kubernetes for an admin user. Error: ", err)
-	}
-
-	if len(*resourceQuotas) > 0 {
+func (kcl *KubeClient) CombineNamespacesWithResourceQuotas(namespaces map[string]portainer.K8sNamespaceInfo, resourceQuotas *[]corev1.ResourceQuota, w http.ResponseWriter) *httperror.HandlerError {
+	if resourceQuotas != nil && len(*resourceQuotas) > 0 {
 		return response.JSON(w, kcl.UpdateNamespacesWithResourceQuotas(namespaces, *resourceQuotas))
 	}
 

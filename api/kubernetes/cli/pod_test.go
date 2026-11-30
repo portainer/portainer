@@ -14,7 +14,10 @@ import (
 	v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestDeletePod(t *testing.T) {
@@ -255,4 +258,71 @@ func Test_waitForPodStatus(t *testing.T) {
 		}
 	})
 
+}
+
+func TestFetchResourcesWithOwnerReferencesListsConcurrently(t *testing.T) {
+	t.Parallel()
+
+	api, cli := newSlowKubeAPIClient(t, 50*time.Millisecond)
+	kcl := &KubeClient{cli: cli, isKubeAdmin: true}
+
+	_, err := kcl.fetchResourcesWithOwnerReferences("", metav1.ListOptions{}, true, true)
+	require.NoError(t, err)
+	require.Greater(t, api.maxActive.Load(), int32(1))
+}
+
+func TestFetchResourcesWithOwnerReferencesErrors(t *testing.T) {
+	t.Parallel()
+
+	notFound := func(resource string) error {
+		return k8serrors.NewNotFound(schema.GroupResource{Resource: resource}, "")
+	}
+
+	f := func(failingResources map[string]error, wantErr bool, wantPods int) {
+		t.Helper()
+
+		fakeClient := kfake.NewSimpleClientset(&v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: "ns"}})
+		for resource, failure := range failingResources {
+			fakeClient.PrependReactor("list", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, failure
+			})
+		}
+
+		kcl := &KubeClient{cli: fakeClient, isKubeAdmin: true}
+
+		resources, err := kcl.fetchResourcesWithOwnerReferences("", metav1.ListOptions{}, true, true)
+		if wantErr {
+			require.Error(t, err)
+
+			return
+		}
+
+		require.NoError(t, err)
+		require.Len(t, resources.Pods, wantPods)
+	}
+
+	// Every list succeeds
+	f(nil, false, 1)
+
+	// A NotFound on a secondary list is ignored and the others are still populated
+	f(map[string]error{"replicasets": notFound("replicasets")}, false, 1)
+
+	// A NotFound on every secondary list is ignored
+	f(map[string]error{
+		"replicasets":              notFound("replicasets"),
+		"deployments":              notFound("deployments"),
+		"statefulsets":             notFound("statefulsets"),
+		"daemonsets":               notFound("daemonsets"),
+		"services":                 notFound("services"),
+		"horizontalpodautoscalers": notFound("horizontalpodautoscalers"),
+	}, false, 1)
+
+	// Any other error on a secondary list is returned
+	f(map[string]error{"services": errors.New("boom")}, true, 0)
+
+	// An error on the pod list is returned
+	f(map[string]error{"pods": errors.New("boom")}, true, 0)
+
+	// A NotFound on the pod list returns empty resources, even when another list fails
+	f(map[string]error{"pods": notFound("pods"), "services": errors.New("boom")}, false, 0)
 }
