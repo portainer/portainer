@@ -148,11 +148,77 @@ func TestSwarmProjectStatus_IgnoresFailuresFromBeforeTheDeploy(t *testing.T) {
 		waitForRunningReplicas(t, apiClient, serviceName, 2)
 	}
 
+	failedBefore, err := deployer.FailedTaskIDs(t.Context(), projectName, Options{})
+	require.NoError(t, err)
+	require.NotEmpty(t, failedBefore, "the killed tasks should be listed as failed")
+
 	deploy(3)
 
-	result = waitForSwarmStatus(t, deployer, projectName, libstack.StatusRunning)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	result = deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning, failedBefore)
 	require.Equal(t, libstack.StatusRunning, result.Status, "old failures should be ignored, error message: %s", result.ErrorMsg)
 	require.Empty(t, result.ErrorMsg)
+}
+
+// A task of the new deploy can fail before the status check starts. With no restart,
+// Swarm never creates another task, so the check must still report that failure.
+func TestSwarmProjectStatus_ReportsFailureBeforeTheStatusCheckStarts(t *testing.T) {
+	ensureIntegrationTest(t)
+	apiClient := ensureSwarmMode(t)
+
+	const (
+		projectName = "swarm-status-early-failure"
+		serviceName = projectName + "_exits-on-start"
+		stackFile   = `services:
+  exits-on-start:
+    image: alpine:latest
+    # Fails as soon as it starts.
+    command: ["sh", "-c", "exit 1"]
+    deploy:
+      # Swarm never replaces the failed task, so no later failure can be reported instead.
+      restart_policy:
+        condition: none`
+	)
+
+	deployer := NewSwarmDeployer()
+	path := createComposeFile(t, t.TempDir(), "docker-compose.yml", stackFile)
+
+	failedBefore, err := deployer.FailedTaskIDs(t.Context(), projectName, Options{})
+	require.NoError(t, err)
+
+	require.NoError(t, deployer.Deploy(t.Context(), []string{path}, DeployOptions{Options: Options{ProjectName: projectName}}))
+	t.Cleanup(func() {
+		require.NoError(t, deployer.Remove(context.Background(), projectName, RemoveOptions{}))
+
+		result := waitForSwarmStatus(t, deployer, projectName, libstack.StatusRemoved)
+		require.Equal(t, libstack.StatusRemoved, result.Status, "error message: %s", result.ErrorMsg)
+	})
+
+	waitForFailedTask(t, apiClient, serviceName)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	result := deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning, failedBefore)
+	require.Equal(t, libstack.StatusError, result.Status, "error message: %s", result.ErrorMsg)
+	require.Equal(t, "task: non-zero exit (1)", result.ErrorMsg)
+}
+
+// waitForFailedTask waits until the service has a failed task. It asks Docker directly,
+// so it does not rely on the code under test.
+func waitForFailedTask(t *testing.T, apiClient client.APIClient, serviceName string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		tasks, err := apiClient.TaskList(t.Context(), swarm.TaskListOptions{
+			Filters: filters.NewArgs(filters.Arg("service", serviceName)),
+		})
+		require.NoError(c, err)
+		require.NotEmpty(c, tasks)
+		assert.Equal(c, swarm.TaskStateFailed, tasks[0].Status.State)
+	}, 30*time.Second, time.Second)
 }
 
 // killServiceContainers kills every container of the service, as running out of
@@ -217,5 +283,5 @@ func waitForSwarmStatus(
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	return deployer.WaitForStatus(ctx, projectName, Options{}, status)
+	return deployer.WaitForStatus(ctx, projectName, Options{}, status, nil)
 }

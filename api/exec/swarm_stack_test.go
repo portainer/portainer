@@ -18,7 +18,7 @@ type stubSwarmDeployer struct {
 	waitResult libstack.WaitResult
 }
 
-func (s *stubSwarmDeployer) WaitForStatus(context.Context, string, swarm.Options, libstack.Status) libstack.WaitResult {
+func (s *stubSwarmDeployer) WaitForStatus(context.Context, string, swarm.Options, libstack.Status, map[string]struct{}) libstack.WaitResult {
 	return s.waitResult
 }
 
@@ -63,4 +63,54 @@ func TestSwarmStackManager_CheckRunningStatus(t *testing.T) {
 			assert.Equal(t, tt.expectedRunning, running)
 		})
 	}
+}
+
+const (
+	callFailedTaskIDs = "FailedTaskIDs"
+	callDeploy        = "Deploy"
+	callWaitForStatus = "WaitForStatus"
+)
+
+// recordingSwarmDeployer records the order of its calls and the failed tasks the wait receives.
+type recordingSwarmDeployer struct {
+	swarm.Deployer
+	failedTaskIDs    map[string]struct{}
+	calls            []string
+	waitFailedBefore map[string]struct{}
+}
+
+func (r *recordingSwarmDeployer) FailedTaskIDs(context.Context, string, swarm.Options) (map[string]struct{}, error) {
+	r.calls = append(r.calls, callFailedTaskIDs)
+
+	return r.failedTaskIDs, nil
+}
+
+func (r *recordingSwarmDeployer) Deploy(context.Context, []string, swarm.DeployOptions) error {
+	r.calls = append(r.calls, callDeploy)
+
+	return nil
+}
+
+func (r *recordingSwarmDeployer) WaitForStatus(_ context.Context, _ string, _ swarm.Options, status libstack.Status, failedBefore map[string]struct{}) libstack.WaitResult {
+	r.calls = append(r.calls, callWaitForStatus)
+	r.waitFailedBefore = failedBefore
+
+	return libstack.WaitResult{Status: status}
+}
+
+func TestSwarmStackManager_Deploy_PassesFailedTasksReadBeforeDeployToWait(t *testing.T) {
+	t.Parallel()
+
+	failedBefore := map[string]struct{}{"old-task": {}}
+	deployer := &recordingSwarmDeployer{failedTaskIDs: failedBefore}
+	manager := NewSwarmStackManager(deployer, nil)
+
+	stack := &portainer.Stack{Name: "my-stack"}
+	// unix:// URLs skip fetchEndpointProxy's proxy-manager path entirely, so a nil proxyManager is safe here.
+	endpoint := &portainer.Endpoint{URL: "unix:///var/run/docker.sock"}
+
+	require.NoError(t, manager.Deploy(t.Context(), stack, false, false, endpoint, nil))
+
+	assert.Equal(t, []string{callFailedTaskIDs, callDeploy, callWaitForStatus}, deployer.calls)
+	assert.Equal(t, failedBefore, deployer.waitFailedBefore)
 }

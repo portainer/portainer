@@ -10,6 +10,8 @@ import (
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/libstack"
 	"github.com/portainer/portainer/pkg/libstack/swarm"
+
+	"github.com/rs/zerolog/log"
 )
 
 // postDeployFailureCheckTimeout bounds how long Deploy waits for tasks to start or fail after being accepted by Swarm.
@@ -68,6 +70,13 @@ func (manager *SwarmStackManager) Deploy(
 		Registries:  portainerRegistriesToAuthConfigs(registries),
 	}
 
+	// Read before the deploy, so a task that fails before the wait starts is still reported.
+	failedBefore, err := manager.deployer.FailedTaskIDs(ctx, stack.Name, options)
+	if err != nil {
+		log.Warn().Err(err).Str("stack", stack.Name).Msg("failed to list failed tasks before deploy")
+		failedBefore = nil
+	}
+
 	if err := manager.deployer.Deploy(context.TODO(), filePaths, swarm.DeployOptions{
 		Options:       options,
 		RemoveOrphans: prune,
@@ -80,7 +89,7 @@ func (manager *SwarmStackManager) Deploy(
 	waitCtx, cancel := context.WithTimeout(ctx, postDeployFailureCheckTimeout)
 	defer cancel()
 
-	result := manager.deployer.WaitForStatus(waitCtx, stack.Name, options, libstack.StatusRunning)
+	result := manager.deployer.WaitForStatus(waitCtx, stack.Name, options, libstack.StatusRunning, failedBefore)
 	if result.Status == libstack.StatusError {
 		return fmt.Errorf("deployment failed: %s", result.ErrorMsg)
 	}
@@ -108,7 +117,7 @@ func (manager *SwarmStackManager) CheckRunningStatus(ctx context.Context, stack 
 	waitCtx, cancel := context.WithTimeout(ctx, runningStatusProbeTimeout)
 	defer cancel()
 
-	result := manager.deployer.WaitForStatus(waitCtx, stack.Name, options, libstack.StatusRunning)
+	result := manager.deployer.WaitForStatus(waitCtx, stack.Name, options, libstack.StatusRunning, nil)
 	if result.Status == libstack.StatusError {
 		return false, nil
 	}

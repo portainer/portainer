@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/docker/cli/cli/compose/convert"
@@ -1083,6 +1084,7 @@ func Test_Validate(t *testing.T) {
 type mockAPIClient struct {
 	client.APIClient
 	serviceListFn   func(context.Context, swarm.ServiceListOptions) ([]swarm.Service, error)
+	taskListFn      func(context.Context, swarm.TaskListOptions) ([]swarm.Task, error)
 	serviceUpdateFn func(
 		context.Context,
 		string,
@@ -1098,6 +1100,14 @@ func (m *mockAPIClient) ServiceList(ctx context.Context, opts swarm.ServiceListO
 	}
 
 	return m.serviceListFn(ctx, opts)
+}
+
+func (m *mockAPIClient) TaskList(ctx context.Context, opts swarm.TaskListOptions) ([]swarm.Task, error) {
+	if m.taskListFn == nil {
+		return nil, nil
+	}
+
+	return m.taskListFn(ctx, opts)
 }
 
 func (m *mockAPIClient) ServiceUpdate(
@@ -1369,4 +1379,39 @@ func Test_latestNewFailureByService(t *testing.T) {
 	require.Len(t, failures, 2)
 	require.Equal(t, "second", failures["web"].ID, "the newest failure not seen before the wait should be reported")
 	require.Equal(t, "missing-image", failures["api"].ID)
+}
+
+func Test_waitForStatus_ReportsTaskThatFailsAfterDeployBeforeStatusCheck(t *testing.T) {
+	t.Parallel()
+
+	const serviceID = "svc-id-web"
+
+	failedTask := func(id, errMsg string) swarm.Task {
+		return swarm.Task{ID: id, ServiceID: serviceID, Status: swarm.TaskStatus{State: swarm.TaskStateFailed, Err: errMsg}}
+	}
+
+	oldFailure := failedTask("old-task", "task: non-zero exit (137)")
+	newFailure := failedTask("new-task", newFailureMessage)
+	failedBeforeDeploy := map[string]struct{}{oldFailure.ID: {}}
+
+	apiClient := &mockAPIClient{
+		taskListFn: func(context.Context, swarm.TaskListOptions) ([]swarm.Task, error) {
+			return []swarm.Task{oldFailure, newFailure}, nil
+		},
+		serviceListFn: func(context.Context, swarm.ServiceListOptions) ([]swarm.Service, error) {
+			return []swarm.Service{{
+				ID:            serviceID,
+				ServiceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			}}, nil
+		},
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		result := waitForStatus(ctx, apiClient, "mystack", libstack.StatusRunning, failedBeforeDeploy)
+
+		require.Equal(t, libstack.WaitResult{Status: libstack.StatusError, ErrorMsg: newFailureMessage}, result)
+	})
 }
