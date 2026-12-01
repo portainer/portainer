@@ -100,12 +100,8 @@ func (handler *Handler) customTemplateGitFetch(w http.ResponseWriter, r *http.Re
 		ConfigHash:     file.Hash,
 	}
 
-	// If multiple users are trying to fetch the same custom template simultaneously, a lock needs to be added
-	mu, ok := handler.gitFetchMutexs[portainer.TemplateID(customTemplateID)]
-	if !ok {
-		mu = &sync.Mutex{}
-		handler.gitFetchMutexs[portainer.TemplateID(customTemplateID)] = mu
-	}
+	muAny, _ := handler.gitFetchMutexs.LoadOrStore(portainer.TemplateID(customTemplateID), &sync.Mutex{})
+	mu := muAny.(*sync.Mutex)
 	mu.Lock()
 	defer mu.Unlock()
 

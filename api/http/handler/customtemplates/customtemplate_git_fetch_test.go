@@ -294,6 +294,21 @@ func Test_customTemplateGitFetch(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("can handle concurrent first fetches of a template", func(t *testing.T) {
+		h := NewHandler(requestBouncer, store, fileService, gitService)
+
+		var g errgroup.Group
+
+		for range 10 {
+			g.Go(func() error {
+				return singleAPIRequest(h, jwt1, "abcdefg")
+			})
+		}
+
+		err := g.Wait()
+		require.NoError(t, err)
+	})
+
 	t.Run("can return the expected file content after a new commit is made", func(t *testing.T) {
 		err := singleAPIRequest(h, jwt1, "abcdefg")
 		require.NoError(t, err)
