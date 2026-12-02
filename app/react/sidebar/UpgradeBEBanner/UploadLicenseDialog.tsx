@@ -8,11 +8,12 @@ import { Button, LoadingButton } from '@@/buttons';
 import { FormControl } from '@@/form-components/FormControl';
 import { Input } from '@@/form-components/Input';
 import { Modal } from '@@/modals/Modal';
-import { Alert } from '@@/Alert';
 
 interface FormValues {
   license: string;
 }
+
+const GET_LICENSE_URL = 'https://portainer.io/get-started';
 
 const initialValues: FormValues = {
   license: '',
@@ -21,13 +22,9 @@ const initialValues: FormValues = {
 export function UploadLicenseDialog({
   onDismiss,
   goToLoading,
-  goToGetLicense,
-  isGetLicenseSubmitted,
 }: {
   onDismiss: () => void;
   goToLoading: () => void;
-  goToGetLicense: () => void;
-  isGetLicenseSubmitted: boolean;
 }) {
   const upgradeMutation = useUpgradeEditionMutation();
 
@@ -48,18 +45,9 @@ export function UploadLicenseDialog({
         {({ errors }) => (
           <Form noValidate>
             <Modal.Body>
-              {!isGetLicenseSubmitted ? (
-                <p className="font-semibold text-gray-7">
-                  Please enter your Portainer License below
-                </p>
-              ) : (
-                <div className="mb-4">
-                  <Alert color="success" title="License successfully sent">
-                    Please check your email and copy your license into the field
-                    below to upgrade Portainer.
-                  </Alert>
-                </div>
-              )}
+              <p className="font-semibold text-gray-7">
+                Please enter your Portainer License below
+              </p>
 
               <FormControl
                 label="License"
@@ -73,11 +61,16 @@ export function UploadLicenseDialog({
             <Modal.Footer>
               <div className="flex w-full gap-2 [&>*]:w-1/2">
                 <Button
+                  as="a"
                   color="default"
                   data-cy="get-license-button"
                   size="medium"
                   className="w-full"
-                  onClick={goToGetLicense}
+                  props={{
+                    href: GET_LICENSE_URL,
+                    target: '_blank',
+                    rel: 'noreferrer',
+                  }}
                 >
                   Get a license
                 </Button>

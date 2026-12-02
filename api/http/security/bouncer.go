@@ -23,6 +23,26 @@ import (
 const apiKeyHeader = portainer.APIKeyHeader
 const jwtTokenHeader = "Authorization"
 
+// ContentSecurityPolicy is the Content-Security-Policy applied to Portainer responses.
+// Styles allow 'unsafe-inline' because the UI and its libraries inject inline styles.
+// Images allow any http(s) host because template, Helm chart and custom logos are user-configured URLs.
+// base-uri is 'self' rather than 'none' because the UI sets <base href> at runtime to support --base-url.
+const ContentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: https: http:; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"frame-src 'none'; " +
+	"object-src 'none'; " +
+	"base-uri 'self'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'"
+
+// ReferrerPolicy is the Referrer-Policy applied to Portainer responses. It sends only the
+// origin on cross-origin requests and nothing on HTTPS to HTTP downgrades.
+const ReferrerPolicy = "strict-origin-when-cross-origin"
+
 type (
 	BouncerService interface {
 		PublicAccess(http.Handler) http.Handler
@@ -580,10 +600,11 @@ func MWSecureHeaders(next http.Handler, hsts, csp bool) http.Handler {
 		}
 
 		if csp {
-			w.Header().Set("Content-Security-Policy", "script-src 'self' https://js.hsforms.net https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; object-src 'none'; frame-ancestors 'none'; frame-src https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/")
+			w.Header().Set("Content-Security-Policy", ContentSecurityPolicy)
 		}
 
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", ReferrerPolicy)
 		next.ServeHTTP(w, r)
 	})
 }

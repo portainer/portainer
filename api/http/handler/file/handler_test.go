@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/portainer/portainer/api/http/handler/file"
+	"github.com/portainer/portainer/api/http/security"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,6 +50,30 @@ func TestPermissionsPolicyHeader(t *testing.T) {
 	test("/index.html", true)
 	test("/api", false)
 	test("/an/image.png", false)
+}
+
+func TestContentSecurityPolicyHeader(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		csp  bool
+		want string
+	}{
+		{"enabled", true, security.ContentSecurityPolicy},
+		{"disabled", false, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := file.NewHandler("", tt.csp, func() bool { return false })
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			require.Equal(t, tt.want, rr.Result().Header.Get("Content-Security-Policy"))
+		})
+	}
 }
 
 func TestRedirectInstanceDisabled(t *testing.T) {
