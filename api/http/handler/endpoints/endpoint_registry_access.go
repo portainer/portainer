@@ -50,71 +50,111 @@ func (handler *Handler) endpointRegistryAccess(w http.ResponseWriter, r *http.Re
 		return httperror.BadRequest("Invalid registry identifier route variable", err)
 	}
 
+	var update *registryAccessUpdate
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		update, err = handler.prepareRegistryAccess(tx, r, portainer.EndpointID(endpointID), portainer.RegistryID(registryID))
+
+		return err
+	}); err != nil {
+		return response.TxEmptyResponse(w, err)
+	}
+
+	// Kubernetes is updated outside any transaction, because granting a registry to a new namespace can wait for
+	// its default service account, and the database is only written once Kubernetes has the change
+	if update.kubernetes {
+		if err := handler.updateKubeAccess(update.endpoint, update.registry, update.oldNamespaces, update.newNamespaces); err != nil {
+			return httperror.InternalServerError("Unable to update kube access policies", err)
+		}
+	}
+
 	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		return handler.updateRegistryAccess(tx, r, portainer.EndpointID(endpointID), portainer.RegistryID(registryID))
+		return saveRegistryAccess(tx, update)
 	})
 
 	return response.TxEmptyResponse(w, err)
 }
 
-func (handler *Handler) updateRegistryAccess(tx dataservices.DataStoreTx, r *http.Request, endpointID portainer.EndpointID, registryID portainer.RegistryID) error {
+// registryAccessUpdate is a validated change to a registry's access on one environment
+type registryAccessUpdate struct {
+	endpoint      *portainer.Endpoint
+	registry      *portainer.Registry
+	access        portainer.RegistryAccessPolicies
+	kubernetes    bool
+	oldNamespaces []string
+	newNamespaces []string
+}
+
+// prepareRegistryAccess validates the request and works out the registry's new access on the environment,
+// without changing anything
+func (handler *Handler) prepareRegistryAccess(tx dataservices.DataStoreTx, r *http.Request, endpointID portainer.EndpointID, registryID portainer.RegistryID) (*registryAccessUpdate, error) {
 	endpoint, err := tx.Endpoint().Endpoint(endpointID)
 	if tx.IsErrObjectNotFound(err) {
-		return httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
+		return nil, httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
 	} else if err != nil {
-		return httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
+		return nil, httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
 	}
 
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
-		return httperror.InternalServerError("Unable to retrieve info from request context", err)
+		return nil, httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
 	err = handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint)
 	if err != nil {
-		return httperror.Forbidden("Permission denied to access environment", err)
+		return nil, httperror.Forbidden("Permission denied to access environment", err)
 	}
 
 	if !securityContext.IsAdmin {
-		return httperror.Forbidden("User is not authorized", err)
+		return nil, httperror.Forbidden("User is not authorized", err)
 	}
 
 	registry, err := tx.Registry().Read(registryID)
 	if tx.IsErrObjectNotFound(err) {
-		return httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
+		return nil, httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
 	} else if err != nil {
-		return httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
+		return nil, httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
 	}
 
 	var payload registryAccessPayload
 	err = request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
-		return httperror.BadRequest("Invalid request payload", err)
-	}
-
-	if registry.RegistryAccesses == nil {
-		registry.RegistryAccesses = portainer.RegistryAccesses{}
-	}
-
-	if _, ok := registry.RegistryAccesses[endpoint.ID]; !ok {
-		registry.RegistryAccesses[endpoint.ID] = portainer.RegistryAccessPolicies{}
+		return nil, httperror.BadRequest("Invalid request payload", err)
 	}
 
 	registryAccess := registry.RegistryAccesses[endpoint.ID]
+	update := &registryAccessUpdate{endpoint: endpoint, registry: registry}
 
 	if endpoint.Type == portainer.KubernetesLocalEnvironment || endpoint.Type == portainer.AgentOnKubernetesEnvironment || endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment {
-		err := handler.updateKubeAccess(endpoint, registry, registryAccess.Namespaces, payload.Namespaces)
-		if err != nil {
-			return httperror.InternalServerError("Unable to update kube access policies", err)
-		}
-
+		update.kubernetes = true
+		update.oldNamespaces = registryAccess.Namespaces
+		update.newNamespaces = payload.Namespaces
 		registryAccess.Namespaces = payload.Namespaces
 	} else {
 		registryAccess.UserAccessPolicies = payload.UserAccessPolicies
 		registryAccess.TeamAccessPolicies = payload.TeamAccessPolicies
 	}
 
-	registry.RegistryAccesses[endpointID] = registryAccess
+	update.access = registryAccess
+
+	return update, nil
+}
+
+// saveRegistryAccess stores the registry's new access on the environment, rereading the registry so a change
+// made to it meanwhile is kept
+func saveRegistryAccess(tx dataservices.DataStoreTx, update *registryAccessUpdate) error {
+	registry, err := tx.Registry().Read(update.registry.ID)
+	if tx.IsErrObjectNotFound(err) {
+		return httperror.NotFound("Unable to find a registry with the specified identifier inside the database", err)
+	} else if err != nil {
+		return httperror.InternalServerError("Unable to find a registry with the specified identifier inside the database", err)
+	}
+
+	if registry.RegistryAccesses == nil {
+		registry.RegistryAccesses = portainer.RegistryAccesses{}
+	}
+
+	registry.RegistryAccesses[update.endpoint.ID] = update.access
 
 	return tx.Registry().Update(registry.ID, registry)
 }

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 import { withError, withInvalidate } from '@/react-tools/react-query';
+import { notifyError } from '@/portainer/services/notifications';
 import { updateEnvironmentRegistryAccess } from '@/react/portainer/environments/environment.service/registries';
 import { EnvironmentId } from '@/react/portainer/environments/types';
 
@@ -42,17 +43,45 @@ export function useCreateNamespaceMutation(environmentId: EnvironmentId) {
             )
           : Promise.resolve();
 
-      // return combined promises
-      return Promise.allSettled([
-        updateIngressControllerPromise,
-        ...updateRegistriesPromises,
-      ]);
+      const [ingressControllerResult, ...registryResults] =
+        await Promise.allSettled([
+          updateIngressControllerPromise,
+          ...updateRegistriesPromises,
+        ]);
+
+      // The namespace exists at this point, so report a failed follow-up update instead of failing the whole create
+      reportNamespaceFollowUpFailures(ingressControllerResult, registryResults);
     },
     {
       ...withError('Unable to create namespace'),
       ...withInvalidate(queryClient, [queryKeys.list(environmentId)]),
     }
   );
+}
+
+/**
+ * Shows an error for each update that failed after the namespace was created, so a registry that couldn't be
+ * granted doesn't go unnoticed behind the "created" message
+ */
+export function reportNamespaceFollowUpFailures(
+  ingressControllerResult: PromiseSettledResult<unknown>,
+  registryResults: Array<PromiseSettledResult<unknown>>
+) {
+  if (ingressControllerResult.status === 'rejected') {
+    notifyError(
+      'Namespace created, but its ingress controllers could not be updated',
+      ingressControllerResult.reason
+    );
+  }
+
+  registryResults.forEach((result) => {
+    if (result.status === 'rejected') {
+      notifyError(
+        'Namespace created, but registry access could not be granted',
+        result.reason
+      );
+    }
+  });
 }
 
 // createNamespace is used to create a namespace using the Portainer backend

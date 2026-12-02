@@ -1,7 +1,11 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/stretchr/testify/assert"
@@ -10,7 +14,9 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func Test_GetServiceAccount(t *testing.T) {
@@ -223,10 +229,59 @@ func TestAddImagePullSecretToServiceAccount(t *testing.T) {
 		assert.Equal(t, "registry-3", sa.ImagePullSecrets[2].Name)
 	})
 
-	t.Run("returns error when SA does not exist", func(t *testing.T) {
+	t.Run("returns error when the default SA is never created", func(t *testing.T) {
 		kcl := &KubeClient{cli: kfake.NewSimpleClientset(), instanceID: "test"}
+		err := kcl.addImagePullSecretToServiceAccount(t.Context(), "ns-a", "default", "registry-1", testServiceAccountWait)
+		require.ErrorContains(t, err, `the "default" service account in namespace "ns-a" was not created within`)
+		require.True(t, k8serrors.IsNotFound(err))
+	})
+
+	t.Run("waits for the default SA of a new namespace", func(t *testing.T) {
+		cli := kfake.NewSimpleClientset(defaultSA("ns-a"))
+		failRequests(cli, "get", k8serrors.NewNotFound(v1.Resource("serviceaccounts"), "default"), 2)
+		kcl := &KubeClient{cli: cli, instanceID: "test"}
+
+		require.NoError(t, kcl.addImagePullSecretToServiceAccount(t.Context(), "ns-a", "default", "registry-1", 5*time.Second))
+
+		sa, err := cli.CoreV1().ServiceAccounts("ns-a").Get(t.Context(), "default", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Len(t, sa.ImagePullSecrets, 1)
+	})
+
+	t.Run("does not wait for a missing non-default SA", func(t *testing.T) {
+		kcl := &KubeClient{cli: kfake.NewSimpleClientset(), instanceID: "test"}
+		err := kcl.addImagePullSecretToServiceAccount(t.Context(), "ns-a", "custom", "registry-1", time.Hour)
+		require.True(t, k8serrors.IsNotFound(err))
+	})
+
+	t.Run("returns error when reading the default SA hits a deadline", func(t *testing.T) {
+		cli := kfake.NewSimpleClientset(defaultSA("ns-a"))
+		failRequests(cli, "get", fmt.Errorf("get serviceaccounts default: %w", context.DeadlineExceeded), 1)
+		kcl := &KubeClient{cli: cli, instanceID: "test"}
+
+		err := kcl.addImagePullSecretToServiceAccount(t.Context(), "ns-a", "default", "registry-1", testServiceAccountWait)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("returns error when the update hits a deadline", func(t *testing.T) {
+		cli := kfake.NewSimpleClientset(defaultSA("ns-a"))
+		failRequests(cli, "update", fmt.Errorf("update serviceaccounts default: %w", context.DeadlineExceeded), 1)
+		kcl := &KubeClient{cli: cli, instanceID: "test"}
+
 		err := kcl.AddImagePullSecretToServiceAccount("ns-a", "default", "registry-1")
-		require.Error(t, err)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("retries the update on a conflict", func(t *testing.T) {
+		cli := kfake.NewSimpleClientset(defaultSA("ns-a"))
+		failRequests(cli, "update", k8serrors.NewConflict(v1.Resource("serviceaccounts"), "default", errors.New("changed")), 1)
+		kcl := &KubeClient{cli: cli, instanceID: "test"}
+
+		require.NoError(t, kcl.AddImagePullSecretToServiceAccount("ns-a", "default", "registry-1"))
+
+		sa, err := cli.CoreV1().ServiceAccounts("ns-a").Get(t.Context(), "default", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Len(t, sa.ImagePullSecrets, 1)
 	})
 
 	t.Run("works with non-default service account name", func(t *testing.T) {
@@ -601,5 +656,22 @@ func TestRemoveUserServiceAccount(t *testing.T) {
 		kcl := &KubeClient{cli: kfake.NewSimpleClientset(ns), instanceID: "test"}
 
 		require.NoError(t, kcl.RemoveUserServiceAccount(userID))
+	})
+}
+
+// testServiceAccountWait keeps the tests that wait for a default service account that never appears short
+const testServiceAccountWait = 600 * time.Millisecond
+
+// failRequests makes the first n service account requests with the given verb fail with err
+func failRequests(cli *kfake.Clientset, verb string, err error, n int) {
+	remaining := n
+	cli.PrependReactor(verb, "serviceaccounts", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if remaining == 0 {
+			return false, nil, nil
+		}
+
+		remaining--
+
+		return true, nil, err
 	})
 }

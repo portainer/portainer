@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/datastore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -166,4 +168,30 @@ func TestApplyKubeRegistryAccess_Mixed(t *testing.T) {
 		assert.Empty(t, spy.addedPullSecrets)
 		assert.Empty(t, spy.removedPullSecrets)
 	})
+}
+
+func TestSaveRegistryAccess(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	other := portainer.RegistryAccessPolicies{Namespaces: []string{"other-ns"}}
+	registry := &portainer.Registry{ID: 1, Name: "harbor", RegistryAccesses: portainer.RegistryAccesses{2: other}}
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return tx.Registry().Create(registry)
+	}))
+
+	update := &registryAccessUpdate{
+		endpoint: &portainer.Endpoint{ID: 1},
+		registry: registry,
+		access:   portainer.RegistryAccessPolicies{Namespaces: []string{"ns-a"}},
+	}
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return saveRegistryAccess(tx, update)
+	}))
+
+	saved, err := store.Registry().Read(registry.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ns-a"}, saved.RegistryAccesses[1].Namespaces)
+	assert.Equal(t, other, saved.RegistryAccesses[2], "another environment's access is kept")
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	models "github.com/portainer/portainer/api/http/models/kubernetes"
@@ -11,6 +13,19 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+)
+
+const (
+	// defaultServiceAccountName is the service account Kubernetes creates in every namespace
+	defaultServiceAccountName = "default"
+	// defaultServiceAccountPollInterval and defaultServiceAccountTimeout bound the wait for a new namespace's
+	// default service account, which Kubernetes creates shortly after the namespace
+	defaultServiceAccountPollInterval = 250 * time.Millisecond
+	defaultServiceAccountTimeout      = 10 * time.Second
+	// maxServiceAccountUpdateAttempts is how many times an update is tried when the service account keeps
+	// changing underneath it
+	maxServiceAccountUpdateAttempts = 5
 )
 
 // GetServiceAccounts gets all the service accounts for either at the cluster level or a given namespace in a k8s endpoint.
@@ -312,22 +327,75 @@ func (kcl *KubeClient) removeServiceAccountFromUserClusterRoleBinding(serviceAcc
 	return err
 }
 
+// AddImagePullSecretToServiceAccount adds the secret to the service account's image pull secrets. The default
+// service account is waited for, because Kubernetes creates it shortly after the namespace, so a registry can
+// be granted to a namespace that was just created.
 func (kcl *KubeClient) AddImagePullSecretToServiceAccount(namespace, serviceAccountName, secretName string) error {
-	sa, err := kcl.cli.CoreV1().ServiceAccounts(namespace).Get(context.TODO(), serviceAccountName, metav1.GetOptions{})
+	return kcl.addImagePullSecretToServiceAccount(context.TODO(), namespace, serviceAccountName, secretName, defaultServiceAccountTimeout)
+}
+
+func (kcl *KubeClient) addImagePullSecretToServiceAccount(ctx context.Context, namespace, serviceAccountName, secretName string, defaultTimeout time.Duration) error {
+	sa, err := kcl.serviceAccountForUpdate(ctx, namespace, serviceAccountName, defaultTimeout)
 	if err != nil {
 		return err
 	}
 
-	for _, ref := range sa.ImagePullSecrets {
-		if ref.Name == secretName {
+	// Retried on a conflict only, by hand: retry.RetryOnConflict turns any deadline error into success
+	for attempt := 1; ; attempt++ {
+		if slices.ContainsFunc(sa.ImagePullSecrets, func(ref corev1.LocalObjectReference) bool {
+			return ref.Name == secretName
+		}) {
 			return nil
 		}
+
+		sa.ImagePullSecrets = append(sa.ImagePullSecrets, corev1.LocalObjectReference{Name: secretName})
+
+		_, err = kcl.cli.CoreV1().ServiceAccounts(namespace).Update(ctx, sa, metav1.UpdateOptions{})
+		if !k8serrors.IsConflict(err) || attempt == maxServiceAccountUpdateAttempts {
+			return err
+		}
+
+		if sa, err = kcl.cli.CoreV1().ServiceAccounts(namespace).Get(ctx, serviceAccountName, metav1.GetOptions{}); err != nil {
+			return err
+		}
+	}
+}
+
+// serviceAccountForUpdate reads the service account, waiting up to defaultTimeout for the default service
+// account to be created. Any other service account must already exist.
+func (kcl *KubeClient) serviceAccountForUpdate(ctx context.Context, namespace, serviceAccountName string, defaultTimeout time.Duration) (*corev1.ServiceAccount, error) {
+	serviceAccounts := kcl.cli.CoreV1().ServiceAccounts(namespace)
+	if serviceAccountName != defaultServiceAccountName {
+		return serviceAccounts.Get(ctx, serviceAccountName, metav1.GetOptions{})
 	}
 
-	sa.ImagePullSecrets = append(sa.ImagePullSecrets, corev1.LocalObjectReference{Name: secretName})
+	var sa *corev1.ServiceAccount
+	var notFoundErr error
+	err := wait.PollUntilContextTimeout(ctx, defaultServiceAccountPollInterval, defaultTimeout, true, func(ctx context.Context) (bool, error) {
+		found, err := serviceAccounts.Get(ctx, serviceAccountName, metav1.GetOptions{})
+		if k8serrors.IsNotFound(err) {
+			notFoundErr = err
 
-	_, err = kcl.cli.CoreV1().ServiceAccounts(namespace).Update(context.TODO(), sa, metav1.UpdateOptions{})
-	return err
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+
+		sa = found
+
+		return true, nil
+	})
+
+	if err == nil {
+		return sa, nil
+	}
+
+	// When the wait ran out after "not found" answers, wrap that answer so callers still see a not found error
+	if wait.Interrupted(err) && notFoundErr != nil {
+		return nil, fmt.Errorf("the %q service account in namespace %q was not created within %s: %w", serviceAccountName, namespace, defaultTimeout, notFoundErr)
+	}
+
+	return nil, fmt.Errorf("unable to read the %q service account in namespace %q: %w", serviceAccountName, namespace, err)
 }
 
 func (kcl *KubeClient) RemoveImagePullSecretFromServiceAccount(namespace, serviceAccountName, secretName string) error {
