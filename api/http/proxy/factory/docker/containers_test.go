@@ -458,3 +458,24 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 	f(ownedAndForeign, endpointsConfig("nat", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 	f(ownedAndForeign, endpointsConfig("service:x", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 }
+
+func TestDecorateContainerCreationOperation_CapabilitiesForbidden(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	for _, field := range []string{"CapAdd", "CapDrop"} {
+		req := fx.newRequest(t, map[string]any{
+			"HostConfig": map[string]any{field: []string{"SYS_ADMIN"}},
+		}, fx.stdUser)
+
+		resp, err := transport.decorateContainerCreationOperation(req, containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.ErrorIs(t, err, ErrContainerCapabilitiesForbidden, field)
+		require.NotNil(t, resp, field)
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, field)
+
+		err = resp.Body.Close()
+		require.NoError(t, err, field)
+	}
+}

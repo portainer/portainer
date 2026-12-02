@@ -341,7 +341,7 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 		}
 
 		if !securitySettings.AllowContainerCapabilitiesForRegularUsers && (len(partialContainer.HostConfig.CapAdd) > 0 || len(partialContainer.HostConfig.CapDrop) > 0) {
-			return nil, ErrContainerCapabilitiesForbidden
+			return forbiddenResponse, ErrContainerCapabilitiesForbidden
 		}
 
 		getClient := func() (*client.Client, error) {
