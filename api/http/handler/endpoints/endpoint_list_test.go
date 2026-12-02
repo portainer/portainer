@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/snapshot"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/api/pendingactions"
 
 	"github.com/segmentio/encoding/json"
 	"github.com/stretchr/testify/assert"
@@ -236,4 +237,63 @@ func doEndpointListRequest(req *http.Request, h *Handler, is *assert.Assertions)
 	}
 
 	return resp, nil
+}
+
+func Test_endpointListAndInspect_HideEdgeCredentials(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	err := store.Endpoint().Create(&portainer.Endpoint{
+		ID:                 1,
+		GroupID:            1,
+		Type:               portainer.EdgeAgentOnDockerEnvironment,
+		EdgeID:             "edge-id",
+		EdgeKey:            "edge-key",
+		UserTrusted:        true,
+		UserAccessPolicies: portainer.UserAccessPolicies{2: {}},
+	})
+	require.NoError(t, err)
+
+	h := NewHandler(testhelpers.NewTestRequestBouncer())
+	h.DataStore = store
+	h.ComposeStackManager = testhelpers.NewComposeStackManager()
+	h.SnapshotService, err = snapshot.NewService("1s", store, nil, nil, nil)
+	require.NoError(t, err)
+	h.PendingActionsService = pendingactions.NewService(store, nil)
+
+	f := func(userID portainer.UserID, role portainer.UserRole, expectedEdgeID, expectedEdgeKey string) {
+		t.Helper()
+
+		do := func(target string, resp any) {
+			t.Helper()
+
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req = req.WithContext(security.StoreTokenData(req, &portainer.TokenData{ID: userID, Role: role}))
+			req = req.WithContext(security.StoreRestrictedRequestContext(req, &security.RestrictedRequestContext{UserID: userID, IsAdmin: role == portainer.AdministratorRole}))
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusOK, rr.Code)
+
+			err := json.Unmarshal(rr.Body.Bytes(), resp)
+			require.NoError(t, err)
+		}
+
+		var list []portainer.Endpoint
+		do("/endpoints", &list)
+		require.Len(t, list, 1)
+		require.Equal(t, expectedEdgeID, list[0].EdgeID)
+		require.Equal(t, expectedEdgeKey, list[0].EdgeKey)
+
+		var inspected portainer.Endpoint
+		do("/endpoints/1?excludeSnapshot=true", &inspected)
+		require.Equal(t, expectedEdgeID, inspected.EdgeID)
+		require.Equal(t, expectedEdgeKey, inspected.EdgeKey)
+	}
+
+	// Admins keep the Edge credentials
+	f(1, portainer.AdministratorRole, "edge-id", "edge-key")
+
+	// Standard users get them redacted
+	f(2, portainer.StandardUserRole, "[REDACTED]", "")
 }

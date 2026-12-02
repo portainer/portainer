@@ -101,14 +101,14 @@ func (handler *Handler) endpointList(w http.ResponseWriter, r *http.Request) *ht
 	}
 	filteredEndpoints = security.FilterEndpoints(filteredEndpoints, endpointGroups, securityContext)
 
-	sortEnvironmentsByField(filteredEndpoints, endpointGroups, getSortKey(sortField), sortOrder == "desc", settings)
+	sortEnvironmentsByField(filteredEndpoints, endpointGroups, getSortKey(sortField, securityContext.IsAdmin), sortOrder == "desc", settings)
 
 	filteredEndpointCount := len(filteredEndpoints)
 
 	paginatedEndpoints := paginateEndpoints(filteredEndpoints, start, limit)
 
 	for idx := range paginatedEndpoints {
-		hideFields(&paginatedEndpoints[idx])
+		hideFields(&paginatedEndpoints[idx], !securityContext.IsAdmin)
 
 		paginatedEndpoints[idx].ComposeSyntaxMaxVersion = handler.ComposeStackManager.ComposeSyntaxMaxVersion()
 		if paginatedEndpoints[idx].EdgeCheckinInterval == 0 {

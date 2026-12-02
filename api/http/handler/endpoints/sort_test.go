@@ -237,7 +237,9 @@ func TestSortEndpointsByHealth(t *testing.T) {
 }
 
 func TestGetSortKey(t *testing.T) {
-	assert.Equal(t, sortKey("Name"), getSortKey("Name"))
-	assert.Equal(t, sortKey("PlatformType"), getSortKey("PlatformType"))
-	assert.Equal(t, sortKey(""), getSortKey("unknown"))
+	assert.Equal(t, sortKey("Name"), getSortKey("Name", false))
+	assert.Equal(t, sortKey("PlatformType"), getSortKey("PlatformType", false))
+	assert.Equal(t, sortKey(""), getSortKey("unknown", true))
+	assert.Equal(t, sortKey("EdgeID"), getSortKey("EdgeID", true))
+	assert.Equal(t, sortKey(""), getSortKey("EdgeID", false))
 }

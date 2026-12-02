@@ -16,10 +16,21 @@ import (
 	"github.com/gorilla/mux"
 )
 
-func hideFields(endpoint *portainer.Endpoint) {
+const hiddenEdgeID = "[REDACTED]"
+
+func hideFields(endpoint *portainer.Endpoint, hideEdgeCredentials bool) {
 	endpoint.AzureCredentials = portainer.AzureCredentials{}
 	if len(endpoint.Snapshots) > 0 {
 		endpoint.Snapshots[0].SnapshotRaw = portainer.DockerSnapshotRaw{}
+	}
+
+	if !hideEdgeCredentials {
+		return
+	}
+
+	endpoint.EdgeKey = ""
+	if endpoint.EdgeID != "" {
+		endpoint.EdgeID = hiddenEdgeID
 	}
 }
 

@@ -114,8 +114,12 @@ const (
 	sortKeyId              sortKey = "Id"
 )
 
-func getSortKey(sortField string) sortKey {
+func getSortKey(sortField string, canSortByEdgeID bool) sortKey {
 	fieldAsSortKey := sortKey(sortField)
+	if fieldAsSortKey == sortKeyEdgeID && !canSortByEdgeID {
+		return ""
+	}
+
 	if slices.Contains([]sortKey{sortKeyName, sortKeyGroup, sortKeyStatus, sortKeyLastCheckInDate, sortKeyEdgeID, sortKeyPlatformType, sortKeyHealth, sortKeyId}, fieldAsSortKey) {
 		return fieldAsSortKey
 	}
