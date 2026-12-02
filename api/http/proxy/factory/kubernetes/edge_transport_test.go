@@ -28,7 +28,7 @@ func newTestEdgeTransport(t *testing.T, signatureService portainer.DigitalSignat
 	return &edgeTransport{
 		signatureService:     signatureService,
 		reverseTunnelService: reverseTunnelService,
-		baseTransport:        newBaseTransport(&http.Transport{}, &tokenManager{}, endpoint, nil, nil, nil),
+		baseTransport:        newBaseTransport(&http.Transport{}, newTestTokenManager(), endpoint, nil, nil, nil),
 	}
 }
 
@@ -103,4 +103,14 @@ func TestEdgeTransport_roundTrip_SignatureFailurePropagatesOutsideFIPSMode(t *te
 
 	require.ErrorContains(t, err, "signature failure")
 	require.Empty(t, tunnelService.updateLastActivityCalls)
+}
+
+func TestEdgeTransport_roundTrip_LimitsStandardUsersToKubernetesRoutes(t *testing.T) {
+	t.Parallel()
+
+	transport := newTestEdgeTransport(t, testhelpers.NewSignatureService(t), &recordingReverseTunnelService{})
+
+	assertAgentRouteAccess(t, func(request *http.Request) (*http.Response, error) {
+		return transport.roundTrip(request, false)
+	})
 }

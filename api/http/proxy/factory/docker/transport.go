@@ -97,17 +97,20 @@ func (transport *Transport) RoundTrip(request *http.Request) (*http.Response, er
 }
 
 var prefixProxyFuncMap = map[string]func(*Transport, *http.Request, string) (*http.Response, error){
+	"browse":     (*Transport).proxyAgentBrowseRequest,
 	"build":      (*Transport).proxyBuildRequest,
 	"configs":    (*Transport).proxyConfigRequest,
 	"containers": (*Transport).proxyContainerRequest,
 	"exec":       (*Transport).proxyExecRequest,
 	"images":     (*Transport).proxyImageRequest,
+	"key":        (*Transport).proxyAgentAdministratorRequest,
 	"networks":   (*Transport).proxyNetworkRequest,
 	"nodes":      (*Transport).proxyNodeRequest,
 	"secrets":    (*Transport).proxySecretRequest,
 	"services":   (*Transport).proxyServiceRequest,
 	"swarm":      (*Transport).proxySwarmRequest,
 	"tasks":      (*Transport).proxyTaskRequest,
+	"v1":         (*Transport).proxyAgentV1Request,
 	"v2":         (*Transport).proxyAgentRequest,
 	"volumes":    (*Transport).proxyVolumeRequest,
 }
@@ -199,21 +202,7 @@ func (transport *Transport) proxyAgentRequest(r *http.Request, unversionedPath s
 
 	switch {
 	case strings.HasPrefix(requestPath, "/browse"):
-		// Host file browser request
-		volumeIDParameter, found := r.URL.Query()["volumeID"]
-		if !found || len(volumeIDParameter) < 1 {
-			return transport.administratorOperation(r)
-		}
-
-		volumeName := volumeIDParameter[0]
-
-		resourceID, err := transport.getVolumeResourceID(volumeName)
-		if err != nil {
-			return nil, err
-		}
-
-		// Volume browser request
-		return transport.restrictedResourceOperation(r, resourceID, volumeName, portainer.VolumeResourceControl, true)
+		return transport.proxyAgentBrowseRequest(r, requestPath)
 	case strings.HasPrefix(requestPath, "/dockerhub"):
 		requestPath, registryIdString := path.Split(r.URL.Path)
 
@@ -251,6 +240,44 @@ func (transport *Transport) proxyAgentRequest(r *http.Request, unversionedPath s
 	}
 
 	return transport.executeDockerRequest(r)
+}
+
+func (transport *Transport) proxyAgentAdministratorRequest(r *http.Request, _ string) (*http.Response, error) {
+	return transport.administratorOperation(r)
+}
+
+// The agent's v1 API takes the volume from the path: /v1/browse/{volumeID}/{action}.
+func (transport *Transport) proxyAgentV1Request(r *http.Request, unversionedPath string) (*http.Response, error) {
+	browsePath, isBrowse := strings.CutPrefix(unversionedPath, "/v1/browse")
+	if !isBrowse {
+		return transport.executeDockerRequest(r)
+	}
+
+	volumeID, _, hasAction := strings.Cut(strings.TrimPrefix(browsePath, "/"), "/")
+	if !hasAction {
+		volumeID = ""
+	}
+
+	return transport.agentBrowseOperation(r, volumeID)
+}
+
+func (transport *Transport) proxyAgentBrowseRequest(r *http.Request, _ string) (*http.Response, error) {
+	return transport.agentBrowseOperation(r, r.URL.Query().Get("volumeID"))
+}
+
+// agentBrowseOperation browses a volume, which needs access to it, or with no
+// volume the host, which needs an administrator.
+func (transport *Transport) agentBrowseOperation(r *http.Request, volumeID string) (*http.Response, error) {
+	if volumeID == "" {
+		return transport.administratorOperation(r)
+	}
+
+	resourceID, err := transport.getVolumeResourceID(volumeID)
+	if err != nil {
+		return nil, err
+	}
+
+	return transport.restrictedResourceOperation(r, resourceID, volumeID, portainer.VolumeResourceControl, true)
 }
 
 func (transport *Transport) proxyConfigRequest(request *http.Request, unversionedPath string) (*http.Response, error) {

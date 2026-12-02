@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
@@ -1447,4 +1448,118 @@ func TestTransport_proxyDockerRequest_SlashInResourceID(t *testing.T) {
 
 	// updating an owned secret named update is allowed
 	f(attacker, http.MethodPost, "/secrets/update/update", "", http.StatusOK)
+}
+
+func TestTransport_proxyDockerRequest_AgentRoutes(t *testing.T) {
+	t.Parallel()
+
+	admin := portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+	standard := portainer.User{ID: 2, Username: "standard", Role: portainer.StandardUserRole}
+	endpoint := &portainer.Endpoint{
+		ID:                 1,
+		Type:               portainer.AgentOnDockerEnvironment,
+		UserAccessPolicies: portainer.UserAccessPolicies{standard.ID: portainer.AccessPolicy{RoleID: 1}},
+	}
+	endpointVolumeBrowsingEnabled := &portainer.Endpoint{
+		ID:                 2,
+		Type:               portainer.AgentOnDockerEnvironment,
+		UserAccessPolicies: portainer.UserAccessPolicies{standard.ID: portainer.AccessPolicy{RoleID: 1}},
+		SecuritySettings:   portainer.EndpointSecuritySettings{AllowVolumeBrowserForRegularUsers: true},
+	}
+
+	_, ds := datastore.MustNewTestStore(t, true, false)
+	require.NoError(t, ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		require.NoError(t, tx.User().Create(&admin))
+		require.NoError(t, tx.User().Create(&standard))
+		require.NoError(t, tx.Endpoint().Create(endpoint))
+		require.NoError(t, tx.Endpoint().Create(endpointVolumeBrowsingEnabled))
+		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl("myvolume_dockerid", portainer.VolumeResourceControl, standard.ID)))
+
+		return tx.ResourceControl().Create(authorization.NewPrivateResourceControl("othervolume_dockerid", portainer.VolumeResourceControl, admin.ID))
+	}))
+
+	tests := []struct {
+		name          string
+		user          portainer.User
+		endpoint      *portainer.Endpoint
+		method        string
+		path          string
+		wantForwarded bool
+	}{
+		{name: "standard user cannot read host files", user: standard, method: http.MethodGet, path: "/browse/get?path=/host/etc/hostname"},
+		{name: "standard user cannot list host files", user: standard, method: http.MethodGet, path: "/browse/ls?path=/host"},
+		{name: "standard user cannot write host files", user: standard, method: http.MethodPost, path: "/browse/put"},
+		{name: "standard user cannot delete host files", user: standard, method: http.MethodDelete, path: "/browse/delete?path=/host/tmp/marker"},
+		{name: "standard user cannot browse their own volume through the v1 API when volume browsing is off", user: standard, method: http.MethodGet, path: "/v1/browse/myvolume/get?path=/secret"},
+		{name: "standard user cannot browse someone else's volume through the v1 API", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v1/browse/othervolume/get?path=/secret"},
+		{name: "standard user cannot browse someone else's volume through the v1 API by naming their own in the query", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v1/browse/othervolume/get?volumeID=myvolume&path=/secret"},
+		{name: "standard user cannot browse the host through the v1 API", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v1/browse/get?path=/host/etc/hostname"},
+		{name: "standard user browses their own volume through the v1 API when volume browsing is on", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v1/browse/myvolume/get?path=/secret", wantForwarded: true},
+		{name: "standard user cannot browse their own volume through the unversioned API when volume browsing is off", user: standard, method: http.MethodGet, path: "/browse/get?volumeID=myvolume&path=/secret"},
+		{name: "standard user cannot browse someone else's volume through the unversioned API", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/browse/get?volumeID=othervolume&path=/secret"},
+		{name: "standard user cannot browse a volume named in the unversioned path", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/browse/myvolume/get?path=/secret"},
+		{name: "standard user browses their own volume through the unversioned API when volume browsing is on", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/browse/get?volumeID=myvolume&path=/secret", wantForwarded: true},
+		{name: "standard user cannot browse the host through the unversioned API when volume browsing is on", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/browse/get?path=/host/etc/hostname"},
+		{name: "standard user cannot browse the host through the v2 API", user: standard, method: http.MethodGet, path: "/v2/browse/get?path=/host/etc/hostname"},
+		{name: "standard user cannot browse someone else's volume through the v2 API", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v2/browse/get?volumeID=othervolume&path=/secret"},
+		{name: "standard user cannot browse a volume named in the v2 path", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v2/browse/myvolume/get?path=/secret"},
+		{name: "standard user browses their own volume through the v2 API when volume browsing is on", user: standard, endpoint: endpointVolumeBrowsingEnabled, method: http.MethodGet, path: "/v2/browse/get?volumeID=myvolume&path=/secret", wantForwarded: true},
+		{name: "standard user cannot read the Edge key", user: standard, method: http.MethodGet, path: "/key"},
+		{name: "standard user pings the agent", user: standard, method: http.MethodGet, path: "/ping", wantForwarded: true},
+		{name: "standard user lists agents", user: standard, method: http.MethodGet, path: "/agents", wantForwarded: true},
+		{name: "standard user lists agents through the v2 API", user: standard, method: http.MethodGet, path: "/v2/agents", wantForwarded: true},
+		{name: "standard user reads host info", user: standard, method: http.MethodGet, path: "/host/info", wantForwarded: true},
+		{name: "standard user reads host info through the v2 API", user: standard, method: http.MethodGet, path: "/v2/host/info", wantForwarded: true},
+		{name: "standard user reads Docker storage usage", user: standard, method: http.MethodGet, path: "/host/docker-storage", wantForwarded: true},
+		{name: "admin reads host files", user: admin, method: http.MethodGet, path: "/browse/get?path=/host/etc/hostname", wantForwarded: true},
+		{name: "admin browses any volume through the v1 API regardless of volume browsing setting", user: admin, method: http.MethodGet, path: "/v1/browse/othervolume/get?path=/secret", wantForwarded: true},
+		{name: "admin reads the Edge key", user: admin, method: http.MethodGet, path: "/key", wantForwarded: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			testEndpoint := endpoint
+			if test.endpoint != nil {
+				testEndpoint = test.endpoint
+			}
+
+			wantPath, _, _ := strings.Cut(test.path, "?")
+
+			var forwarded atomic.Bool
+			agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == wantPath {
+					forwarded.Store(true)
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer agent.Close()
+
+			transport := &Transport{
+				endpoint:         testEndpoint,
+				dataStore:        ds,
+				signatureService: sigtest.NewSignatureService(t),
+				HTTPTransport:    &http.Transport{},
+				// Lets getVolumeResourceID build "<volume>_dockerid" without a Docker client.
+				dockerID: "dockerid",
+			}
+
+			request := httptest.NewRequest(test.method, agent.URL+test.path, nil)
+			request = request.WithContext(security.StoreTokenData(request, &portainer.TokenData{
+				ID:       test.user.ID,
+				Username: test.user.Username,
+				Role:     test.user.Role,
+			}))
+
+			resp, err := transport.proxyDockerRequest(request, false)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			require.Equal(t, test.wantForwarded, forwarded.Load())
+			if !test.wantForwarded {
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			}
+		})
+	}
 }

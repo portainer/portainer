@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -213,6 +214,40 @@ func (transport *baseTransport) getRoundTripToken(request *http.Request, tokenMa
 	}
 
 	return token, nil
+}
+
+// #endregion
+
+// #region AGENT ROUTES
+
+// standardUserAgentRoutes are the only agent routes a non-administrator may
+// reach. Every other agent route acts as the agent itself, not as the caller.
+var standardUserAgentRoutes = []string{"/kubernetes/", "/v2/dockerhub/"}
+
+func (transport *baseTransport) isAgentRouteAllowed(request *http.Request) (bool, error) {
+	tokenData, err := security.RetrieveTokenData(request)
+	if err != nil {
+		return false, err
+	}
+
+	if tokenData.Role == portainer.AdministratorRole {
+		return true, nil
+	}
+
+	return isStandardUserAgentRoute(request.URL.Path), nil
+}
+
+// isStandardUserAgentRoute matches the path the agent routes on, so it refuses dot
+// and empty segments rather than matching their cleaned form.
+func isStandardUserAgentRoute(requestPath string) bool {
+	cleanedPath := path.Clean(requestPath)
+	if requestPath != cleanedPath && requestPath != cleanedPath+"/" {
+		return false
+	}
+
+	return requestPath == "/kubernetes" || slices.ContainsFunc(standardUserAgentRoutes, func(route string) bool {
+		return strings.HasPrefix(requestPath, route)
+	})
 }
 
 // #endregion

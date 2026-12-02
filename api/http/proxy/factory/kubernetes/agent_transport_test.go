@@ -33,7 +33,17 @@ func newTestAgentTransport(t *testing.T, signatureService portainer.DigitalSigna
 
 	return &agentTransport{
 		signatureService: signatureService,
-		baseTransport:    newBaseTransport(&http.Transport{}, &tokenManager{}, endpoint, nil, nil, nil),
+		baseTransport:    newBaseTransport(&http.Transport{}, newTestTokenManager(), endpoint, nil, nil, nil),
+	}
+}
+
+const standardUserID portainer.UserID = 2
+
+// newTestTokenManager caches a service account token for standardUserID, so a
+// standard user's round trip does not need a Kubernetes client to create one.
+func newTestTokenManager() *tokenManager {
+	return &tokenManager{
+		tokenCache: &tokenCache{userTokenCache: map[portainer.UserID]string{standardUserID: "standard-user-token"}},
 	}
 }
 
@@ -42,14 +52,30 @@ func newTestAgentTransport(t *testing.T, signatureService portainer.DigitalSigna
 func newAdminRequest(t *testing.T, url string) *http.Request {
 	t.Helper()
 
-	request := httptest.NewRequest(http.MethodGet, url, nil)
-	request.RequestURI = ""
-
-	return request.WithContext(security.StoreTokenData(request, &portainer.TokenData{
+	return newRequestWithTokenData(t, url, &portainer.TokenData{
 		ID:       1,
 		Username: "admin",
 		Role:     portainer.AdministratorRole,
-	}))
+	})
+}
+
+func newStandardUserRequest(t *testing.T, url string) *http.Request {
+	t.Helper()
+
+	return newRequestWithTokenData(t, url, &portainer.TokenData{
+		ID:       standardUserID,
+		Username: "standard",
+		Role:     portainer.StandardUserRole,
+	})
+}
+
+func newRequestWithTokenData(t *testing.T, url string, tokenData *portainer.TokenData) *http.Request {
+	t.Helper()
+
+	request := httptest.NewRequest(http.MethodGet, url, nil)
+	request.RequestURI = ""
+
+	return request.WithContext(security.StoreTokenData(request, tokenData))
 }
 
 func assertAgentSignatureHeaders(t *testing.T, headers http.Header, wantSigned bool) {
@@ -134,4 +160,14 @@ func TestAgentTransport_roundTrip_SignatureFailurePropagatesOutsideFIPSMode(t *t
 	}
 
 	require.ErrorContains(t, err, "signature failure")
+}
+
+func TestAgentTransport_roundTrip_LimitsStandardUsersToKubernetesRoutes(t *testing.T) {
+	t.Parallel()
+
+	transport := newTestAgentTransport(t, testhelpers.NewSignatureService(t))
+
+	assertAgentRouteAccess(t, func(request *http.Request) (*http.Response, error) {
+		return transport.roundTrip(request, false)
+	})
 }

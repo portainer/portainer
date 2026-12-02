@@ -7,6 +7,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/http/proxy/factory/utils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
@@ -48,6 +49,15 @@ func (transport *agentTransport) RoundTrip(request *http.Request) (*http.Respons
 }
 
 func (transport *agentTransport) roundTrip(request *http.Request, fipsMode bool) (*http.Response, error) {
+	allowed, err := transport.isAgentRouteAllowed(request)
+	if err != nil {
+		return nil, err
+	}
+
+	if !allowed {
+		return utils.WriteAccessDeniedResponse()
+	}
+
 	token, err := transport.getRoundTripToken(request, transport.tokenManager)
 	if err != nil {
 		return nil, err
