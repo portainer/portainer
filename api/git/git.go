@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"crypto/tls"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 	gogitfs "github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/memory"
 	"github.com/pkg/errors"
@@ -62,11 +64,7 @@ func (c *gitClient) Download(ctx context.Context, dst string, opt *git.CloneOpti
 
 	_, err = git.CloneContext(ctx, storer, wt, opt)
 	if err != nil {
-		if err.Error() == "authentication required" {
-			return gittypes.ErrAuthenticationFailure
-		}
-
-		return errors.Wrap(err, "failed to clone git repository")
+		return checkGitError(err)
 	}
 
 	if c.preserveGitDirectory {
@@ -88,11 +86,7 @@ func (c *gitClient) LatestCommitID(ctx context.Context, repositoryUrl, reference
 
 	refs, err := remote.ListContext(ctx, opt)
 	if err != nil {
-		if err.Error() == "authentication required" {
-			return "", gittypes.ErrAuthenticationFailure
-		}
-
-		return "", errors.Wrap(err, "failed to list repository refs")
+		return "", checkGitError(err)
 	}
 
 	if referenceName == "" {
@@ -177,13 +171,29 @@ func (c *gitClient) ListFiles(ctx context.Context, dirOnly bool, opt *git.CloneO
 	return allPaths, nil
 }
 
+// checkGitError turns a go-git failure into an error that is safe to return to
+// API callers. go-git appends the remote's response body to its HTTP 401, 403
+// and 404 errors, and dial and DNS errors describe the server's network, so the
+// original is only logged.
 func checkGitError(err error) error {
 	errMsg := err.Error()
-	if strings.Contains(errMsg, "repository not found") {
-		return gittypes.ErrIncorrectRepositoryURL
-	} else if errMsg == "authentication required" {
+	var certErr *tls.CertificateVerificationError
+
+	switch {
+	case errors.Is(err, transport.ErrAuthenticationRequired), strings.HasPrefix(errMsg, "authentication required"):
 		return gittypes.ErrAuthenticationFailure
+	case errors.Is(err, transport.ErrAuthorizationFailed), strings.HasPrefix(errMsg, "authorization failed"):
+		return gittypes.ErrAuthorizationFailure
+	case errors.Is(err, transport.ErrRepositoryNotFound), strings.Contains(errMsg, "repository not found"):
+		return gittypes.ErrIncorrectRepositoryURL
+	case errors.As(err, &certErr):
+		return gittypes.ErrTLSVerificationFailure
 	}
 
-	return err
+	safeErr := ClientError(err)
+	if errors.Is(safeErr, gittypes.ErrRepositoryUnreachable) {
+		log.Warn().Err(err).Str("context", "gitClient").Msg("Git operation failed")
+	}
+
+	return safeErr
 }

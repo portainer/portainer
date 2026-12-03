@@ -11,6 +11,9 @@ import (
 var (
 	ErrIncorrectRepositoryURL = errors.New("git repository could not be found, please ensure that the URL is correct")
 	ErrAuthenticationFailure  = errors.New("authentication failed, please ensure that the git credentials are correct")
+	ErrAuthorizationFailure   = errors.New("access to the git repository was denied, please ensure that the git credentials have access to it")
+	ErrRepositoryUnreachable  = errors.New("unable to reach the git repository, please ensure that the URL is correct and the repository is reachable from Portainer")
+	ErrTLSVerificationFailure = errors.New("the git repository's TLS certificate could not be verified, please ensure that it is trusted or skip TLS verification")
 	ErrSymlinkDetected        = errors.New("repository contains a symlink, which is not allowed for security reasons")
 )
 

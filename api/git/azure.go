@@ -136,7 +136,7 @@ func (a *azureClient) downloadZipFromAzureDevOps(ctx context.Context, opt *git.C
 
 	res, err := client.Do(req)
 	if err != nil {
-		return "", errors.WithMessage(err, "failed to make an HTTP request")
+		return "", checkGitError(err)
 	}
 
 	defer func() {
@@ -146,7 +146,7 @@ func (a *azureClient) downloadZipFromAzureDevOps(ctx context.Context, opt *git.C
 	}()
 
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to download zip with a status \"%v\"", res.Status)
+		return "", checkAzureStatusCode(fmt.Errorf("failed to download zip with a status \"%v\"", res.Status), res.StatusCode)
 	}
 
 	if _, err := io.Copy(zipFile, res.Body); err != nil {
@@ -205,7 +205,7 @@ func (a *azureClient) getRootItem(ctx context.Context, repositoryUrl, referenceN
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to make an HTTP request")
+		return nil, checkGitError(err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -462,7 +462,7 @@ func (a *azureClient) ListRefs(ctx context.Context, repositoryUrl string, opt *g
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to make an HTTP request")
+		return nil, checkGitError(err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -543,7 +543,7 @@ func (a *azureClient) ListFiles(ctx context.Context, dirOnly bool, opt *git.Clon
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to make an HTTP request")
+		return nil, checkGitError(err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -552,7 +552,7 @@ func (a *azureClient) ListFiles(ctx context.Context, dirOnly bool, opt *git.Clon
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to list tree url with a status \"%v\"", resp.Status)
+		return nil, checkAzureStatusCode(fmt.Errorf("failed to list tree url with a status \"%v\"", resp.Status), resp.StatusCode)
 	}
 
 	var tree struct {
@@ -583,7 +583,9 @@ func checkAzureStatusCode(err error, code int) error {
 		return gittypes.ErrIncorrectRepositoryURL
 	} else if code == http.StatusUnauthorized || code == http.StatusNonAuthoritativeInfo {
 		return gittypes.ErrAuthenticationFailure
+	} else if code == http.StatusForbidden {
+		return gittypes.ErrAuthorizationFailure
 	}
 
-	return err
+	return checkGitError(err)
 }

@@ -3,11 +3,11 @@ package gitops
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices/source"
+	"github.com/portainer/portainer/api/git"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/gitops/sources"
 	"github.com/portainer/portainer/api/http/security"
@@ -132,8 +132,9 @@ func (handler *Handler) gitOperationRepoFilePreview(w http.ResponseWriter, r *ht
 			return httperror.BadRequest("Invalid git credential", err)
 		}
 
-		newErr := fmt.Errorf("unable to clone git repository, error: %w", err)
-		return httperror.InternalServerError(newErr.Error(), newErr)
+		log.Debug().Err(err).Str("context", "gitOperationRepoFilePreview").Msg("Unable to clone git repository for file preview")
+
+		return httperror.InternalServerError("Unable to clone git repository", git.ClientError(err))
 	}
 
 	defer func() {

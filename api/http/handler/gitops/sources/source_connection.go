@@ -9,12 +9,15 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
+	"github.com/portainer/portainer/api/git"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
+
+	"github.com/rs/zerolog/log"
 )
 
 // @id GitOpsSourcesTestById
@@ -135,9 +138,10 @@ func testSourceConnection(ctx context.Context, gitService portainer.GitService, 
 		password = config.Authentication.Password
 	}
 
-	_, err := gitService.ListRefs(ctx, config.URL, username, password, false, config.TLSSkipVerify)
-	if err != nil {
-		return ConnectionTestResult{Success: false, Error: err.Error()}
+	if _, err := gitService.ListRefs(ctx, config.URL, username, password, false, config.TLSSkipVerify); err != nil {
+		log.Debug().Err(err).Str("context", "testSourceConnection").Msg("Git source connection test failed")
+
+		return ConnectionTestResult{Success: false, Error: git.ClientError(err).Error()}
 	}
 
 	return ConnectionTestResult{Success: true}

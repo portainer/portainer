@@ -660,3 +660,69 @@ func Test_listFiles_azure(t *testing.T) {
 		})
 	}
 }
+
+func Test_azureClient_MapsStatusCodes(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	const repoURL = "https://dev.azure.com/Organisation/Project/_git/Repository"
+
+	tests := []struct {
+		status   int
+		expected error
+	}{
+		{status: http.StatusUnauthorized, expected: gittypes.ErrAuthenticationFailure},
+		{status: http.StatusForbidden, expected: gittypes.ErrAuthorizationFailure},
+		{status: http.StatusNotFound, expected: gittypes.ErrIncorrectRepositoryURL},
+		{status: http.StatusBadGateway, expected: gittypes.ErrRepositoryUnreachable},
+	}
+
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+			}))
+			t.Cleanup(server.Close)
+
+			a := &azureClient{baseUrl: server.URL}
+
+			err := a.Download(t.Context(), t.TempDir(), &git.CloneOptions{URL: repoURL})
+			require.ErrorIs(t, err, tt.expected, "Download")
+
+			_, err = a.ListRefs(t.Context(), repoURL, &git.ListOptions{})
+			require.ErrorIs(t, err, tt.expected, "ListRefs")
+
+			_, err = a.ListFiles(t.Context(), false, &git.CloneOptions{URL: repoURL})
+			require.ErrorIs(t, err, tt.expected, "ListFiles")
+		})
+	}
+}
+
+func Test_azureClient_HidesNetworkErrors(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	const repoURL = "https://dev.azure.com/Organisation/Project/_git/Repository"
+
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := server.URL
+	server.Close()
+
+	a := &azureClient{baseUrl: closedURL}
+
+	err := a.Download(t.Context(), t.TempDir(), &git.CloneOptions{URL: repoURL})
+	require.ErrorIs(t, err, gittypes.ErrRepositoryUnreachable, "Download")
+
+	_, err = a.LatestCommitID(t.Context(), repoURL, "refs/heads/main", &git.ListOptions{})
+	require.ErrorIs(t, err, gittypes.ErrRepositoryUnreachable, "LatestCommitID")
+
+	_, err = a.ListRefs(t.Context(), repoURL, &git.ListOptions{})
+	require.ErrorIs(t, err, gittypes.ErrRepositoryUnreachable, "ListRefs")
+
+	_, err = a.ListFiles(t.Context(), false, &git.CloneOptions{URL: repoURL})
+	require.ErrorIs(t, err, gittypes.ErrRepositoryUnreachable, "ListFiles")
+
+	assert.NotContains(t, err.Error(), "127.0.0.1")
+}

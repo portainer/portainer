@@ -1,6 +1,9 @@
 package git
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -58,19 +62,135 @@ func Test_checkGitError(t *testing.T) {
 			err:      errors.New("authentication required"),
 			expected: gittypes.ErrAuthenticationFailure,
 		},
+		{
+			name:     "authentication required with GitHub private repo body",
+			err:      errors.New("authentication required: Repository not found."),
+			expected: gittypes.ErrAuthenticationFailure,
+		},
+		{
+			name:     "authorization failed with body",
+			err:      errors.New(`authorization failed: {"detail":"internal"}`),
+			expected: gittypes.ErrAuthorizationFailure,
+		},
+		{
+			name:     "wrapped transport authentication error",
+			err:      fmt.Errorf("%w: body", transport.ErrAuthenticationRequired),
+			expected: gittypes.ErrAuthenticationFailure,
+		},
+		{
+			name:     "wrapped transport authorization error",
+			err:      fmt.Errorf("%w: body", transport.ErrAuthorizationFailed),
+			expected: gittypes.ErrAuthorizationFailure,
+		},
+		{
+			name:     "wrapped transport repository not found error",
+			err:      fmt.Errorf("%w: body", transport.ErrRepositoryNotFound),
+			expected: gittypes.ErrIncorrectRepositoryURL,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := checkGitError(tt.err)
-			assert.Equal(t, tt.expected, result)
+			assert.Equal(t, tt.expected, checkGitError(tt.err))
 		})
 	}
 
-	t.Run("other error is unchanged", func(t *testing.T) {
-		err := errors.New("some other git error")
-		assert.EqualError(t, checkGitError(err), "some other git error")
+	t.Run("missing reference is kept", func(t *testing.T) {
+		err := fmt.Errorf("couldn't find remote ref: %w", plumbing.ErrReferenceNotFound)
+		assert.Equal(t, plumbing.ErrReferenceNotFound, checkGitError(err))
 	})
+
+	t.Run("other error is replaced", func(t *testing.T) {
+		err := errors.New(`Get "http://10.0.0.5:6379/x/info/refs": dial tcp 10.0.0.5:6379: connect: connection refused`)
+		assert.Equal(t, gittypes.ErrRepositoryUnreachable, checkGitError(err))
+	})
+}
+
+func Test_ListRefs_DropsRemoteResponseBody(t *testing.T) {
+	t.Parallel()
+
+	const body = "INTERNAL_SERVICE_BODY"
+
+	tests := []struct {
+		status   int
+		expected error
+	}{
+		{status: http.StatusUnauthorized, expected: gittypes.ErrAuthenticationFailure},
+		{status: http.StatusForbidden, expected: gittypes.ErrAuthorizationFailure},
+		{status: http.StatusNotFound, expected: gittypes.ErrIncorrectRepositoryURL},
+	}
+
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			_, err := NewGitClient(false).ListRefs(t.Context(), srv.URL+"/repo.git", &git.ListOptions{})
+			require.ErrorIs(t, err, tt.expected)
+			assert.NotContains(t, err.Error(), body)
+		})
+	}
+}
+
+func Test_Download_DropsRemoteResponseBody(t *testing.T) {
+	t.Parallel()
+
+	const body = "INTERNAL_SERVICE_BODY"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	err := NewGitClient(false).Download(t.Context(), t.TempDir(), &git.CloneOptions{URL: srv.URL + "/repo.git"})
+	require.ErrorIs(t, err, gittypes.ErrIncorrectRepositoryURL)
+	assert.NotContains(t, err.Error(), body)
+}
+
+func Test_GitClient_HidesNetworkErrors(t *testing.T) {
+	t.Parallel()
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL + "/repo.git"
+	closed.Close()
+
+	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(tlsSrv.Close)
+
+	client := NewGitClient(false)
+
+	tests := []struct {
+		name     string
+		url      string
+		expected error
+	}{
+		{name: "closed port", url: closedURL, expected: gittypes.ErrRepositoryUnreachable},
+		{name: "untrusted certificate", url: tlsSrv.URL + "/repo.git", expected: gittypes.ErrTLSVerificationFailure},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := client.ListRefs(t.Context(), tt.url, &git.ListOptions{})
+			assert.Equal(t, tt.expected, err, "ListRefs")
+
+			_, err = client.LatestCommitID(t.Context(), tt.url, "", &git.ListOptions{})
+			assert.Equal(t, tt.expected, err, "LatestCommitID")
+
+			err = client.Download(t.Context(), t.TempDir(), &git.CloneOptions{URL: tt.url})
+			assert.Equal(t, tt.expected, err, "Download")
+
+			_, err = client.ListFiles(t.Context(), false, &git.CloneOptions{URL: tt.url})
+			assert.Equal(t, tt.expected, err, "ListFiles")
+		})
+	}
 }
 
 func Test_ClonePublicRepository_Shallow(t *testing.T) {

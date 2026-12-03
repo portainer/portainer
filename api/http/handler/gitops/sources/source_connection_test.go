@@ -2,6 +2,7 @@ package sources
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,10 +12,54 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/datastore"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/internal/testhelpers"
 
 	"github.com/segmentio/encoding/json"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type listRefsErrGitService struct {
+	portainer.GitService
+	err error
+}
+
+func (g listRefsErrGitService) ListRefs(_ context.Context, _, _, _ string, _, _ bool) ([]string, error) {
+	return nil, g.err
+}
+
+func TestTestSourceConnection_DoesNotReflectTransportErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		err      error
+		expected string
+	}{
+		{
+			name:     "dial error",
+			err:      errors.New(`Get "http://127.0.0.1:1/x/info/refs?service=git-upload-pack": dial tcp 127.0.0.1:1: connect: connection refused`),
+			expected: gittypes.ErrRepositoryUnreachable.Error(),
+		},
+		{
+			name:     "known error",
+			err:      gittypes.ErrAuthorizationFailure,
+			expected: gittypes.ErrAuthorizationFailure.Error(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gitService := listRefsErrGitService{GitService: testhelpers.NewGitService(nil, ""), err: tt.err}
+			result := testSourceConnection(t.Context(), gitService, &gittypes.GitSource{URL: "http://127.0.0.1:1/x"})
+
+			assert.False(t, result.Success)
+			assert.Equal(t, tt.expected, result.Error)
+		})
+	}
+}
 
 // recordingGitService is a portainer.GitService that records the URL and credentials
 // passed to ListRefs, so tests can assert whether a stored credential was forwarded
