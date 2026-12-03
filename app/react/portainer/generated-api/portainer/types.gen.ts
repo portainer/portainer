@@ -60,6 +60,13 @@ export type BuildRuntimeInfo = {
   Env?: Array<string>;
 };
 
+export type ContainersRecreatePayload = {
+  /**
+   * PullImage if true will pull the image
+   */
+  PullImage?: boolean;
+};
+
 export type ContainersContainerGpusResponse = {
   gpus?: string;
 };
@@ -13870,6 +13877,51 @@ export type DockerContainerGpusInspectResponses = {
 
 export type DockerContainerGpusInspectResponse =
   DockerContainerGpusInspectResponses[keyof DockerContainerGpusInspectResponses];
+
+export type DockerContainerRecreateData = {
+  /**
+   * Recreate options
+   */
+  body?: ContainersRecreatePayload;
+  path: {
+    /**
+     * Environment identifier
+     */
+    environmentId: number;
+    /**
+     * Container identifier (full ID, short ID or name)
+     */
+    containerId: string;
+  };
+  query?: never;
+  url: '/docker/{environmentId}/containers/{containerId}/recreate';
+};
+
+export type DockerContainerRecreateErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied to recreate the container
+   */
+  403: unknown;
+  /**
+   * Environment or container not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type DockerContainerRecreateResponses = {
+  /**
+   * Success
+   */
+  200: unknown;
+};
 
 export type DockerDashboardData = {
   body?: never;

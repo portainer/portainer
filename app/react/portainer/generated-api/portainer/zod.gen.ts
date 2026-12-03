@@ -57,6 +57,10 @@ export const zBuildRuntimeInfo = z.object({
   Env: z.array(z.string()).optional(),
 });
 
+export const zContainersRecreatePayload = z.object({
+  PullImage: z.boolean().optional(),
+});
+
 export const zContainersContainerGpusResponse = z.object({
   gpus: z.string().optional(),
 });
@@ -4668,6 +4672,16 @@ export const zDockerContainerGpusInspectPath = z.object({
  */
 export const zDockerContainerGpusInspectResponse =
   zContainersContainerGpusResponse;
+
+/**
+ * Recreate options
+ */
+export const zDockerContainerRecreateBody = zContainersRecreatePayload;
+
+export const zDockerContainerRecreatePath = z.object({
+  environmentId: z.int(),
+  containerId: z.string(),
+});
 
 export const zDockerDashboardPath = z.object({
   environmentId: z.int(),

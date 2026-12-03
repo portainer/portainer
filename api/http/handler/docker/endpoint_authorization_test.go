@@ -3,6 +3,7 @@ package docker
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
@@ -92,4 +93,66 @@ func TestEndpointAuthorization_AuthorizedUser_NotForbidden(t *testing.T) {
 	rr := dashboardRequest(t, handler, jwtService, adminUser)
 
 	assert.NotEqual(t, http.StatusForbidden, rr.Code)
+}
+
+// TestRecreate_RouteAuthorization verifies that the recreate route applies the container's
+// resource control to standard users, and lets administrators through.
+func TestRecreate_RouteAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		role          portainer.UserRole
+		owner         bool
+		wantForbidden bool
+	}{
+		{name: "standard user without resource control is denied", role: portainer.StandardUserRole, wantForbidden: true},
+		{name: "owner is allowed", role: portainer.StandardUserRole, owner: true},
+		{name: "administrator is allowed", role: portainer.AdministratorRole},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, jwtService, store := newDashboardAuthTestHandler(t)
+
+			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/_ping"):
+					w.Header().Set("Api-Version", "1.41")
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/json"):
+					_, _ = w.Write([]byte(`{"Id":"target","Config":{"Labels":{}}}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(daemon.Close)
+
+			user := &portainer.User{Username: "user", Role: tc.role}
+			require.NoError(t, store.User().Create(user))
+
+			if tc.owner {
+				require.NoError(t, store.ResourceControl().Create(authorization.NewPrivateResourceControl("target", portainer.ContainerResourceControl, user.ID)))
+			}
+
+			endpoint, err := store.Endpoint().Endpoint(1)
+			require.NoError(t, err)
+			endpoint.URL = "tcp://" + strings.TrimPrefix(daemon.URL, "http://")
+			endpoint.GroupID = 1
+			endpoint.UserAccessPolicies = portainer.UserAccessPolicies{user.ID: portainer.AccessPolicy{}}
+			require.NoError(t, store.Endpoint().UpdateEndpoint(1, endpoint))
+
+			req := httptest.NewRequest(http.MethodPost, "/docker/1/containers/target/recreate", strings.NewReader("{}"))
+			tk, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: user.ID, Username: user.Username, Role: user.Role})
+			require.NoError(t, err)
+			testhelpers.AddTestSecurityCookie(req, tk)
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			if tc.wantForbidden {
+				assert.Equal(t, http.StatusForbidden, rr.Code)
+				assert.Contains(t, rr.Body.String(), "not authorized to access this container")
+
+				return
+			}
+
+			assert.NotEqual(t, http.StatusForbidden, rr.Code, rr.Body.String())
+		})
+	}
 }

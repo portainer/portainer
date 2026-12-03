@@ -79,6 +79,12 @@ definitions:
           type: string
         type: array
     type: object
+  containers.RecreatePayload:
+    properties:
+      PullImage:
+        description: PullImage if true will pull the image
+        type: boolean
+    type: object
   containers.containerGpusResponse:
     properties:
       gpus:
@@ -15426,6 +15432,49 @@ paths:
       security:
       - jwt: []
       summary: Fetch container gpus data
+      tags:
+      - docker
+  /docker/{environmentId}/containers/{containerId}/recreate:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Recreates the container, optionally pulling its image first, and moves its resource control and webhook to the new container.
+        **Access policy**: authenticated user with access to the environment and to the container through its resource control
+      operationId: dockerContainerRecreate
+      parameters:
+      - description: Environment identifier
+        in: path
+        name: environmentId
+        required: true
+        type: integer
+      - description: Container identifier (full ID, short ID or name)
+        in: path
+        name: containerId
+        required: true
+        type: string
+      - description: Recreate options
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/containers.RecreatePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied to recreate the container
+        "404":
+          description: Environment or container not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Recreate a container
       tags:
       - docker
   /docker/{environmentId}/dashboard:
