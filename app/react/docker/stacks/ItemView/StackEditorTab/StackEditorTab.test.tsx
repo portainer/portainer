@@ -14,6 +14,7 @@ import {
   createMockEnvironment,
 } from '@/react-tools/test-mocks';
 import { EnvironmentType } from '@/react/portainer/environments/types';
+import { StackType } from '@/react/common/stacks/types';
 import { Role } from '@/portainer/users/types';
 import { withTestRouter } from '@/react/test-utils/withRouter';
 import { confirmStackUpdate } from '@/react/common/stacks/common/confirm-stack-update';
@@ -261,11 +262,14 @@ describe('form submission', () => {
     expect(mutationCalled).toBe(false);
   });
 
-  it('should call onSubmitSuccess callback and show success notification after mutation completes', async () => {
+  it('should call onSubmitSuccess callback and show success notification after a synchronous update completes', async () => {
     const restoreConsole = suppressConsoleLogs();
 
     const onSubmitSuccess = vi.fn();
-    renderComponent({ onSubmitSuccess });
+    renderComponent({
+      onSubmitSuccess,
+      stack: createMockStack({ Type: StackType.Kubernetes }),
+    });
     const user = userEvent.setup();
 
     await waitFor(() => {
