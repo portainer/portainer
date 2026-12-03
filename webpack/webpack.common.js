@@ -161,6 +161,9 @@ module.exports = {
       collections: true,
       paths: true,
       flattening: true,
+      // Without coercions, toString is stubbed to identity and _.uniqueId()
+      // returns NaN, so every id it hands out is the same.
+      coercions: true,
     }),
     new CopyPlugin({
       patterns: [
