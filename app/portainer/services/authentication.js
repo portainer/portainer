@@ -78,6 +78,7 @@ angular.module('portainer.app').factory('Authentication', [
       await OAuth.validate({ code: code }).$promise;
       setLoginMethod(LoginMethod.OAuth);
       await loadUserData();
+      LocalStorage.storeIsOAuthLogin(true);
     }
 
     function OAuthLogin(code) {
@@ -88,6 +89,7 @@ angular.module('portainer.app').factory('Authentication', [
       await Auth.login({ username: username, password: password }).$promise;
       setLoginMethod(LoginMethod.Password);
       await loadUserData();
+      LocalStorage.storeIsOAuthLogin(false);
     }
 
     function login(username, password) {
