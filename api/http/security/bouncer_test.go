@@ -374,6 +374,43 @@ func Test_mwAuthenticateFirst_rejectsBothAPIKeyAndBearerToken(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rr.Code)
 }
 
+// csrf.WithProtect skips its WebSocket Origin check when an API key header is
+// present, so the bouncer must never fall back from a bad key to the cookie.
+func TestAuthenticatedAccess_invalidAPIKeyDoesNotFallBackToCookie(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	user := &portainer.User{ID: 2, Username: "standard", Role: portainer.StandardUserRole}
+	require.NoError(t, store.User().Create(user))
+
+	jwtService, err := jwt.NewService("1h", store)
+	require.NoError(t, err)
+
+	apiKeyService := apikey.NewAPIKeyService(store.APIKeyRepository(), store.User())
+	bouncer := NewRequestBouncer(t.Context(), store, jwtService, apiKeyService)
+
+	token, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: user.ID, Username: user.Username, Role: user.Role})
+	require.NoError(t, err)
+
+	serve := func(apiKey string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		testhelpers.AddTestSecurityCookie(req, token)
+
+		if apiKey != "" {
+			req.Header.Set(apiKeyHeader, apiKey)
+		}
+
+		rr := httptest.NewRecorder()
+		bouncer.AuthenticatedAccess(testHandler200).ServeHTTP(rr, req)
+
+		return rr.Code
+	}
+
+	require.Equal(t, http.StatusOK, serve(""))
+	require.Equal(t, http.StatusUnauthorized, serve("not-a-real-api-key"))
+}
+
 func TestJWTRevocation(t *testing.T) {
 	t.Parallel()
 	_, store := datastore.MustNewTestStore(t, true, true)

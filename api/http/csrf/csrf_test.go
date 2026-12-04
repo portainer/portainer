@@ -1,6 +1,7 @@
 package csrf
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -222,6 +223,219 @@ func TestWithProtect_allowsPostFromTrustedOrigin(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Host = "portainer.example.com"
 	req.Header.Set("Origin", "https://trusted.example.com")
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code)
+}
+
+func upgradeRequest(path, host, origin string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = host
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+
+	return req
+}
+
+func cookieUpgradeRequest(origin string) *http.Request {
+	req := upgradeRequest("/api/websocket/exec", "portainer.corp.example", origin)
+	req.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: "some-token"})
+
+	return req
+}
+
+func TestWithProtect_cookieUpgradeFromHTTPPageOnTheHTTPSHost(t *testing.T) {
+	t.Parallel()
+
+	handler, err := WithProtect(okHandler, nil)
+	require.NoError(t, err)
+
+	// Browsers that send the cookie here report same-site or cross-site, or
+	// omit Sec-Fetch-Site.
+	for _, secFetchSite := range []string{"same-site", "cross-site", ""} {
+		req := cookieUpgradeRequest("http://portainer.corp.example")
+		req.TLS = &tls.ConnectionState{}
+
+		if secFetchSite != "" {
+			req.Header.Set("Sec-Fetch-Site", secFetchSite)
+		}
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusForbidden, rr.Code, "Sec-Fetch-Site %q", secFetchSite)
+	}
+}
+
+func TestWithProtect_cookieUpgradeBehindHostRewritingProxy(t *testing.T) {
+	t.Parallel()
+
+	handler, err := WithProtect(okHandler, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name         string
+		secFetchSite string
+		want         int
+	}{
+		{"browser sends same-origin", "same-origin", http.StatusOK},
+		{"browser sends no Sec-Fetch-Site", "", http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := cookieUpgradeRequest("https://portainer.public.example")
+			req.Host = "portainer:9000"
+
+			if tt.secFetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tt.secFetchSite)
+			}
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			require.Equal(t, tt.want, rr.Code)
+		})
+	}
+}
+
+func TestWithProtect_webSocketUpgrade(t *testing.T) {
+	t.Parallel()
+
+	const (
+		host          = "portainer.corp.example:9443"
+		trustedOrigin = "https://portainer.public.example"
+	)
+
+	cookie := func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: "some-token"})
+	}
+	bearer := func(r *http.Request) { r.Header.Set("Authorization", "Bearer some-token") }
+	apiKey := func(r *http.Request) { r.Header.Set(portainer.APIKeyHeader, "some-key") }
+
+	tests := []struct {
+		name   string
+		path   string
+		origin string
+		auth   []func(*http.Request)
+		want   int
+	}{
+		{"cookie, same origin", "/api/websocket/exec", "https://" + host, []func(*http.Request){cookie}, http.StatusOK},
+		{"cookie, trusted origin", "/api/websocket/exec", trustedOrigin, []func(*http.Request){cookie}, http.StatusOK},
+		{"cookie, sibling host", "/api/websocket/exec", "https://intranet.corp.example:9443", []func(*http.Request){cookie}, http.StatusForbidden},
+		{"cookie, same host on another port", "/api/websocket/attach", "https://portainer.corp.example:8090", []func(*http.Request){cookie}, http.StatusForbidden},
+		{"cookie, missing origin", "/api/websocket/pod", "", []func(*http.Request){cookie}, http.StatusForbidden},
+		{"cookie, sibling host, docker proxy", "/api/endpoints/1/docker/containers/abc/attach/ws", "https://intranet.corp.example", []func(*http.Request){cookie}, http.StatusForbidden},
+		{"cookie, sibling host, kubernetes proxy", "/api/endpoints/1/kubernetes/api/v1/namespaces/default/pods/p/exec", "https://intranet.corp.example", []func(*http.Request){cookie}, http.StatusForbidden},
+		{"cookie and bearer, sibling host", "/api/websocket/exec", "https://intranet.corp.example", []func(*http.Request){cookie, bearer}, http.StatusForbidden},
+		{"bearer, missing origin", "/api/websocket/exec", "", []func(*http.Request){bearer}, http.StatusOK},
+		{"bearer, foreign origin", "/api/websocket/exec", "https://intranet.corp.example", []func(*http.Request){bearer}, http.StatusOK},
+		{"api key, missing origin", "/api/websocket/exec", "", []func(*http.Request){apiKey}, http.StatusOK},
+		{"api key and cookie, missing origin", "/api/websocket/exec", "", []func(*http.Request){apiKey, cookie}, http.StatusOK},
+		{"no credential, missing origin", "/api/websocket/exec", "", nil, http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var seenOrigin string
+
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				seenOrigin = r.Header.Get("Origin")
+
+				w.WriteHeader(http.StatusOK)
+			})
+
+			handler, err := WithProtect(next, []string{trustedOrigin})
+			require.NoError(t, err)
+
+			req := upgradeRequest(tt.path, host, tt.origin)
+			for _, auth := range tt.auth {
+				auth(req)
+			}
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			require.Equal(t, tt.want, rr.Code)
+
+			if tt.want == http.StatusOK {
+				require.Equal(t, tt.origin, seenOrigin)
+			}
+		})
+	}
+}
+
+func TestWithProtect_webSocketUpgradeBehindProxyAddingDefaultPort(t *testing.T) {
+	t.Parallel()
+
+	handler, err := WithProtect(okHandler, []string{"https://Portainer.Public.Example:443"})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		host   string
+		origin string
+		want   int
+	}{
+		{"host with :443", "portainer.corp.example:443", "https://portainer.corp.example", http.StatusOK},
+		{"host with :80", "portainer.corp.example:80", "http://portainer.corp.example", http.StatusOK},
+		{"trusted origin configured in upper case with :443", "backend:9000", "https://portainer.public.example", http.StatusOK},
+		{"sibling host", "portainer.corp.example:443", "https://intranet.corp.example", http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := cookieUpgradeRequest(tt.origin)
+			req.Host = tt.host
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			require.Equal(t, tt.want, rr.Code)
+		})
+	}
+}
+
+func TestWithProtect_dockerExtensionSkipsWebSocketOriginCheck(t *testing.T) {
+	t.Setenv("DOCKER_EXTENSION", "1")
+
+	handler, err := WithProtect(okHandler, nil)
+	require.NoError(t, err)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, cookieUpgradeRequest("https://intranet.corp.example"))
+	require.Equal(t, http.StatusOK, rr.Code)
+}
+
+func TestWithProtect_allowNoOriginEnvVarDoesNotExemptWebSocketUpgrade(t *testing.T) {
+	t.Setenv(portainer.CSRFAllowNoOriginEnvVar, "1")
+
+	handler, err := WithProtect(okHandler, nil)
+	require.NoError(t, err)
+
+	for _, origin := range []string{"", "https://intranet.corp.example"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, cookieUpgradeRequest(origin))
+		require.Equal(t, http.StatusForbidden, rr.Code, "origin %q", origin)
+	}
+}
+
+func TestWithProtect_cookieGetWithoutUpgradeIsNotOriginChecked(t *testing.T) {
+	t.Parallel()
+
+	handler, err := WithProtect(okHandler, nil)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/endpoints", nil)
+	req.Header.Set("Origin", "https://intranet.corp.example")
+	req.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: "some-token"})
 
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)

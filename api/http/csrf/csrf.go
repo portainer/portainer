@@ -7,6 +7,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 
+	"github.com/gorilla/websocket"
 	"github.com/rs/zerolog/log"
 )
 
@@ -21,6 +22,8 @@ func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, e
 	if val, ok := os.LookupEnv(portainer.CSRFAllowNoOriginEnvVar); ok && val == "1" {
 		allowNoOrigin = true
 	}
+
+	trusted := NewTrustedOrigins(trustedOrigins)
 
 	cop := http.NewCrossOriginProtection()
 	for _, origin := range trustedOrigins {
@@ -62,6 +65,22 @@ func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, e
 			return
 		}
 
+		if isCookieWebSocketUpgrade(r) {
+			if err := trusted.CheckWebSocketOrigin(r); err != nil {
+				log.Error().Err(err).
+					Str("request_url", r.URL.String()).
+					Str("host", r.Host).
+					Str("origin", r.Header.Get("Origin")).
+					Str("sec_fetch_site", r.Header.Get("Sec-Fetch-Site")).
+					Strs("trusted_origins", trustedOrigins).
+					Msg("CSRF check failed: cookie-authenticated WebSocket upgrade, set " + portainer.TrustedOriginsEnvVar + " to the address users browse to")
+
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+
+				return
+			}
+		}
+
 		protected.ServeHTTP(w, r)
 	}), nil
 }
@@ -88,6 +107,22 @@ func isUnsafeCookieRequestWithoutOrigin(r *http.Request) bool {
 		return false
 	}
 
+	return hasSessionCookie(r)
+}
+
+// isCookieWebSocketUpgrade reports whether r is a WebSocket handshake that the
+// bouncer would authenticate with the session cookie: it tries the API key
+// header first, then the cookie, then bearer tokens. A browser cannot set the
+// API key header on a WebSocket.
+func isCookieWebSocketUpgrade(r *http.Request) bool {
+	if !websocket.IsWebSocketUpgrade(r) || r.Header.Get(portainer.APIKeyHeader) != "" {
+		return false
+	}
+
+	return hasSessionCookie(r)
+}
+
+func hasSessionCookie(r *http.Request) bool {
 	_, err := r.Cookie(portainer.AuthCookieKey)
 
 	return err == nil
