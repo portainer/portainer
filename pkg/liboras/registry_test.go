@@ -11,9 +11,11 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
-func TestCreateClient_AuthenticationScenarios(t *testing.T) {
+func init() {
 	fips.InitFIPS(false)
+}
 
+func TestCreateClient_AuthenticationScenarios(t *testing.T) {
 	tests := []struct {
 		name                string
 		registry            portainer.Registry
