@@ -68,6 +68,7 @@ import (
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
+	"github.com/portainer/portainer/pkg/agentidentity"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
 
 	"github.com/rs/zerolog/log"
@@ -344,7 +345,7 @@ func (server *Server) Start(ctx context.Context) error {
 
 	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, server.Handler))
 
-	handler = middlewares.WithPanicLogger(middlewares.WithSlowRequestsLogger(handler))
+	handler = middlewares.WithPanicLogger(middlewares.WithSlowRequestsLogger(agentidentity.StripPrivilegedReason(handler)))
 
 	handler, err := csrf.WithProtect(handler, server.TrustedOrigins)
 	if err != nil {

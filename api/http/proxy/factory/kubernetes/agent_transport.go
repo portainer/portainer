@@ -9,6 +9,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/proxy/factory/utils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/agentidentity"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 )
@@ -58,12 +59,10 @@ func (transport *agentTransport) roundTrip(request *http.Request, fipsMode bool)
 		return utils.WriteAccessDeniedResponse()
 	}
 
-	token, err := transport.getRoundTripToken(request, transport.tokenManager)
+	identity, err := transport.getRoundTripIdentity(request)
 	if err != nil {
 		return nil, err
 	}
-
-	request.Header.Set(portainer.PortainerAgentKubernetesSATokenHeader, token)
 
 	if strings.HasPrefix(request.URL.Path, "/v2") {
 		err := decorateAgentRequest(request, transport.dataStore)
@@ -84,7 +83,7 @@ func (transport *agentTransport) roundTrip(request *http.Request, fipsMode bool)
 		request.Header.Set(portainer.PortainerAgentSignatureHeader, signature)
 	}
 
-	response, err := transport.baseTransport.RoundTrip(request)
+	response, err := agentidentity.NewTransport(identity, transport.signatureService, transport.baseTransport).RoundTrip(request)
 	if err != nil {
 		return response, err
 	}

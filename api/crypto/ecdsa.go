@@ -7,7 +7,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"net/http"
+	"time"
 
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/libcrypto"
 )
 
@@ -99,6 +102,13 @@ func (service *ECDSAService) GenerateKeyPair() ([]byte, []byte, error) {
 	service.encodedPubKey = encodedKey
 
 	return private, public, nil
+}
+
+// SignRequest signs r's method, path, query, body and reason for an agent
+// request the agent runs as its own service account. Unlike CreateSignature it
+// hashes with SHA-256 and always signs the request itself, AGENT_SECRET or not.
+func (service *ECDSAService) SignRequest(r *http.Request, body []byte, reason agentsign.Reason) error {
+	return agentsign.Sign(r, body, reason, service.privateKey, time.Now())
 }
 
 // CreateSignature creates a digital signature.

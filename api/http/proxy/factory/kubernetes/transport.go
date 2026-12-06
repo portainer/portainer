@@ -16,6 +16,8 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
@@ -178,7 +180,7 @@ func isSuccessfulResponse(resp *http.Response, err error) bool {
 // #region ROUND TRIP
 
 func (transport *baseTransport) prepareRoundTrip(request *http.Request) (string, error) {
-	token, err := transport.getRoundTripToken(request, transport.tokenManager)
+	token, _, err := transport.getRoundTripToken(request, transport.tokenManager)
 	if err != nil {
 		return "", err
 	}
@@ -193,27 +195,44 @@ func (transport *baseTransport) RoundTrip(request *http.Request) (*http.Response
 	return transport.proxyKubernetesRequest(request)
 }
 
-func (transport *baseTransport) getRoundTripToken(request *http.Request, tokenManager *tokenManager) (string, error) {
+// getRoundTripToken returns the service account token request acts with, and
+// whether it is the administrator's. An agent transport has no administrator
+// token, so an administrator gets "" with isAdmin set.
+func (transport *baseTransport) getRoundTripToken(request *http.Request, tokenManager *tokenManager) (token string, isAdmin bool, err error) {
 	tokenData, err := security.RetrieveTokenData(request)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
-	var token string
 	if tokenData.Role == portainer.AdministratorRole {
-		token = tokenManager.GetAdminServiceAccountToken()
-	} else {
-		token, err = tokenManager.GetUserServiceAccountToken(int(tokenData.ID), transport.endpoint.ID)
-		if err != nil {
-			log.Error().
-				Err(err).
-				Msg("failed retrieving service account token")
-
-			return "", err
-		}
+		return tokenManager.GetAdminServiceAccountToken(), true, nil
 	}
 
-	return token, nil
+	token, err = tokenManager.GetUserServiceAccountToken(int(tokenData.ID), transport.endpoint.ID)
+	if err != nil {
+		log.Error().
+			Err(err).
+			Msg("failed retrieving service account token")
+
+		return "", false, err
+	}
+
+	return token, false, nil
+}
+
+// getRoundTripIdentity returns who an agent acts as for request: itself for an
+// administrator, otherwise the user's service account.
+func (transport *baseTransport) getRoundTripIdentity(request *http.Request) (agentidentity.Identity, error) {
+	token, isAdmin, err := transport.getRoundTripToken(request, transport.tokenManager)
+	if err != nil {
+		return agentidentity.Identity{}, err
+	}
+
+	if isAdmin {
+		return agentidentity.Privileged(agentsign.ReasonAdmin), nil
+	}
+
+	return agentidentity.User(token)
 }
 
 // #endregion

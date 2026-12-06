@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/http/proxy/factory"
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/agentidentity"
 )
 
 var ErrProxyFactoryNotInitialized = errors.New("proxy factory not initialized")
@@ -62,15 +63,14 @@ func (manager *Manager) CreateAgentProxyServer(endpoint *portainer.Endpoint) (*f
 }
 
 // CreateKubernetesDeployerAgentProxyServer creates a new local HTTP reverse
-// proxy that sends the given, already-resolved Kubernetes ServiceAccount token
-// to the agent, so the agent proxies the request as that identity instead of
-// falling back to its own credentials.
-func (manager *Manager) CreateKubernetesDeployerAgentProxyServer(endpoint *portainer.Endpoint, token string) (*factory.ProxyServer, error) {
+// proxy that sends requests to the agent as the given, already-resolved
+// identity.
+func (manager *Manager) CreateKubernetesDeployerAgentProxyServer(endpoint *portainer.Endpoint, identity agentidentity.Identity) (*factory.ProxyServer, error) {
 	if manager.proxyFactory == nil {
 		return nil, ErrProxyFactoryNotInitialized
 	}
 
-	return manager.proxyFactory.NewKubernetesDeployerAgentProxy(endpoint, token)
+	return manager.proxyFactory.NewKubernetesDeployerAgentProxy(endpoint, identity)
 }
 
 // GetEndpointProxy returns the proxy associated to a key

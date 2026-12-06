@@ -122,6 +122,10 @@ linters:
           msg: Use filesystem.JoinPaths() from github.com/portainer/portainer/api/filesystem to prevent path traversal attacks
         - pattern: ^action\.ChartPathOptions\.LocateChart$
           msg: Use sdk.locateChart() instead, which uses SSRF protections for chart resolution
+        - pattern: ^portainer\.PortainerAgentKubernetesSATokenHeader$
+          msg: Build an agentidentity.Identity and send it with agentidentity.Set or agentidentity.NewTransport, so every agent request names exactly one identity
+        - pattern: ^agentsign\.ReasonHeader$
+          msg: Build an agentidentity.Identity and send it with agentidentity.Set or agentidentity.NewTransport, so every agent request names exactly one identity
       analyze-types: true
   exclusions:
     generated: lax
@@ -141,6 +145,12 @@ linters:
         linters:
           - forbidigo
         text: path traversal attacks
+      # agentidentity is the one package that writes the agent identity headers;
+      # agentsign defines and signs them. Tests and test helpers may read them.
+      - path: (pkg/agentidentity/|pkg/agentsign/|pkg/testhelpers/|_test\.go$)
+        linters:
+          - forbidigo
+        text: agentidentity\.Identity
     paths:
       - third_party$
       - builtin$

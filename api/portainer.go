@@ -11,6 +11,7 @@ import (
 	gittypes "github.com/portainer/portainer/api/git/types"
 	models "github.com/portainer/portainer/api/http/models/kubernetes"
 	"github.com/portainer/portainer/api/roar"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/featureflags"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
@@ -1775,6 +1776,7 @@ type (
 		EncodedPublicKey() string
 		PEMHeaders() (string, string)
 		CreateSignature(message string) (string, error)
+		SignRequest(r *http.Request, body []byte, reason agentsign.Reason) error
 	}
 
 	// DockerSnapshotter represents a service used to create Docker environment(endpoint) snapshots

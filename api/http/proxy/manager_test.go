@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +48,7 @@ func TestCreateKubernetesDeployerAgentProxyServer_ProxyFactoryNotInitialized(t *
 	manager := NewManager(nil)
 	endpoint := &portainer.Endpoint{ID: 1}
 
-	proxyServer, err := manager.CreateKubernetesDeployerAgentProxyServer(endpoint, "user-sa-token")
+	proxyServer, err := manager.CreateKubernetesDeployerAgentProxyServer(endpoint, agentidentity.Privileged(agentsign.ReasonAdmin))
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrProxyFactoryNotInitialized)

@@ -11,6 +11,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/proxy"
+	"github.com/portainer/portainer/pkg/agentidentity"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/testhelpers"
 
@@ -211,7 +212,10 @@ func TestKubernetesDeployer_getAgentURL_SendsTheUserTokenToTheAgent(t *testing.T
 		URL:  strings.TrimPrefix(agent.URL, "http://"),
 	}
 
-	agentURL, proxyServer, err := deployer.getAgentURL(endpoint, "user-sa-token")
+	user, err := agentidentity.User("user-sa-token")
+	require.NoError(t, err)
+
+	agentURL, proxyServer, err := deployer.getAgentURL(endpoint, user)
 	require.NoError(t, err)
 	defer proxyServer.Close()
 

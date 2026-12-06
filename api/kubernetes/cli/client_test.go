@@ -1,14 +1,21 @@
 package cli
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/testhelpers"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/rest"
 )
@@ -90,16 +97,11 @@ func (rt *recordingRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 }
 
-// assertConfigSigning runs the config's transport wrapper, if any, and checks
-// whether the agent headers were added.
+// assertConfigSigning runs the config's transport wrapper and checks that the
+// request is sent as Portainer in both modes, and whether the legacy agent
+// headers were added.
 func assertConfigSigning(t *testing.T, config *rest.Config, wantSigned bool) {
 	t.Helper()
-
-	if !wantSigned {
-		require.Nil(t, config.WrapTransport, "expected no transport wrapper in FIPS mode")
-
-		return
-	}
 
 	require.NotNil(t, config.WrapTransport)
 
@@ -110,6 +112,15 @@ func assertConfigSigning(t *testing.T, config *rest.Config, wantSigned bool) {
 	resp, err := config.WrapTransport(recorder).RoundTrip(request)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+
+	require.Equal(t, string(agentsign.ReasonPortainer), recorder.headers.Get(agentsign.ReasonHeader))
+
+	if !wantSigned {
+		require.Empty(t, recorder.headers.Get(portainer.PortainerAgentPublicKeyHeader))
+		require.Empty(t, recorder.headers.Get(portainer.PortainerAgentSignatureHeader))
+
+		return
+	}
 
 	require.Equal(t, testhelpers.StubPublicKey, recorder.headers.Get(portainer.PortainerAgentPublicKeyHeader))
 	require.Equal(t, testhelpers.StubSignature, recorder.headers.Get(portainer.PortainerAgentSignatureHeader))
@@ -123,8 +134,8 @@ func TestClientFactory_buildAgentConfig_SignsOnlyOutsideFIPSMode(t *testing.T) {
 		fipsMode   bool
 		wantSigned bool
 	}{
-		{name: "wraps the transport outside FIPS mode", fipsMode: false, wantSigned: true},
-		{name: "leaves the transport unwrapped in FIPS mode", fipsMode: true, wantSigned: false},
+		{name: "adds the legacy signature outside FIPS mode", fipsMode: false, wantSigned: true},
+		{name: "omits the legacy signature in FIPS mode", fipsMode: true, wantSigned: false},
 	}
 
 	for _, test := range tests {
@@ -150,8 +161,8 @@ func TestClientFactory_buildEdgeConfig_SignsOnlyOutsideFIPSMode(t *testing.T) {
 		fipsMode   bool
 		wantSigned bool
 	}{
-		{name: "wraps the transport outside FIPS mode", fipsMode: false, wantSigned: true},
-		{name: "leaves the transport unwrapped in FIPS mode", fipsMode: true, wantSigned: false},
+		{name: "adds the legacy signature outside FIPS mode", fipsMode: false, wantSigned: true},
+		{name: "omits the legacy signature in FIPS mode", fipsMode: true, wantSigned: false},
 	}
 
 	for _, test := range tests {
@@ -179,11 +190,65 @@ func TestClientFactory_buildConfigs_FIPSModeNeverCreatesSignature(t *testing.T) 
 
 	agentConfig, err := factory.buildAgentConfig(&portainer.Endpoint{ID: 1, URL: "agent.example.com:9001"}, true)
 	require.NoError(t, err)
-	require.Nil(t, agentConfig.WrapTransport)
+	assertConfigSigning(t, agentConfig, false)
 
 	edgeConfig, err := factory.buildEdgeConfig(&portainer.Endpoint{ID: 1}, true)
 	require.NoError(t, err)
-	require.Nil(t, edgeConfig.WrapTransport)
+	assertConfigSigning(t, edgeConfig, false)
+}
+
+// The privileged client signs every request with the portainer reason in FIPS
+// mode too, over exactly what goes on the wire, so the agent can verify it.
+func TestClientFactory_buildAgentConfig_SignsThePortainerReasonInFIPSMode(t *testing.T) {
+	t.Parallel()
+
+	signatureService := testhelpers.NewSignatureService(t)
+	publicKey := decodePublicKey(t, signatureService.EncodedPublicKey())
+
+	const body = "namespace manifest"
+
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.Equal(t, body, string(received))
+
+		reason, err := agentsign.Verify(r, received, publicKey)
+		assert.NoError(t, err)
+		assert.Equal(t, agentsign.ReasonPortainer, reason)
+		assert.Empty(t, r.Header.Get(portainer.PortainerAgentSignatureHeader), "no legacy signature in FIPS mode")
+	}))
+	defer agent.Close()
+
+	factory, err := NewClientFactory(signatureService, nil, nil, "", "", "")
+	require.NoError(t, err)
+
+	config, err := factory.buildAgentConfig(&portainer.Endpoint{ID: 1, URL: agent.URL}, true)
+	require.NoError(t, err)
+
+	client, err := rest.HTTPClientFor(config)
+	require.NoError(t, err)
+
+	request, err := http.NewRequest(http.MethodPost, config.Host+"/api/v1/namespaces?dryRun=All&fieldManager=a%2Fb", strings.NewReader(body))
+	require.NoError(t, err)
+
+	resp, err := client.Do(request)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+}
+
+func decodePublicKey(t *testing.T, encoded string) *ecdsa.PublicKey {
+	t.Helper()
+
+	der, err := hex.DecodeString(encoded)
+	require.NoError(t, err)
+
+	key, err := x509.ParsePKIXPublicKey(der)
+	require.NoError(t, err)
+
+	publicKey, ok := key.(*ecdsa.PublicKey)
+	require.True(t, ok)
+
+	return publicKey
 }
 
 func TestClientFactory_buildConfigs_SignatureFailurePropagatesOutsideFIPSMode(t *testing.T) {

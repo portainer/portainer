@@ -8,6 +8,7 @@ import (
 
 type Snapshotter struct {
 	clientFactory *cli.ClientFactory
+	oldAgents     OldAgentWarnings
 }
 
 // NewSnapshotter returns a new Snapshotter instance
@@ -24,5 +25,12 @@ func (snapshotter *Snapshotter) CreateSnapshot(endpoint *portainer.Endpoint) (*p
 		return nil, err
 	}
 
-	return snapshot.CreateKubernetesSnapshot(client)
+	kubernetesSnapshot, err := snapshot.CreateKubernetesSnapshot(client)
+	if err != nil {
+		return nil, err
+	}
+
+	snapshotter.oldAgents.Warn(endpoint, endpoint.Agent.Version)
+
+	return kubernetesSnapshot, nil
 }

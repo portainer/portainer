@@ -13,6 +13,8 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/rs/zerolog/log"
 
@@ -339,20 +341,40 @@ func (factory *ClientFactory) buildAgentConfig(endpoint *portainer.Endpoint, fip
 	config.QPS = defaultKubeClientQPS
 	config.Burst = defaultKubeClientBurst
 
-	// The agent verifies this signature unless it is running in FIPS mode, where it
-	// relies on mTLS instead. Skip sending it to match that behaviour.
-	if !fipsMode {
-		signature, err := factory.signatureService.CreateSignature(portainer.PortainerAgentSignatureMessage)
-		if err != nil {
-			return nil, err
-		}
-
-		config.Wrap(func(rt http.RoundTripper) http.RoundTripper {
-			return NewAgentHeaderRoundTripper(signature, factory.signatureService.EncodedPublicKey(), rt)
-		})
+	if err := factory.wrapAgentTransport(config, fipsMode); err != nil {
+		return nil, err
 	}
 
 	return config, nil
+}
+
+// wrapAgentTransport makes config's client send every request to the agent as
+// Portainer itself, with the legacy agent signature outside FIPS mode.
+func (factory *ClientFactory) wrapAgentTransport(config *rest.Config, fipsMode bool) error {
+	config.Wrap(factory.asPortainer)
+
+	// The agent verifies this signature unless it is running in FIPS mode, where it
+	// relies on mTLS instead. Skip sending it to match that behaviour.
+	if fipsMode {
+		return nil
+	}
+
+	signature, err := factory.signatureService.CreateSignature(portainer.PortainerAgentSignatureMessage)
+	if err != nil {
+		return err
+	}
+
+	config.Wrap(func(rt http.RoundTripper) http.RoundTripper {
+		return NewAgentHeaderRoundTripper(signature, factory.signatureService.EncodedPublicKey(), rt)
+	})
+
+	return nil
+}
+
+// asPortainer sends every request through rt as Portainer's own work, signed
+// in both FIPS and non-FIPS mode.
+func (factory *ClientFactory) asPortainer(rt http.RoundTripper) http.RoundTripper {
+	return agentidentity.NewTransport(agentidentity.Privileged(agentsign.ReasonPortainer), factory.signatureService, rt)
 }
 
 func (factory *ClientFactory) buildEdgeConfig(endpoint *portainer.Endpoint, fipsMode bool) (*rest.Config, error) {
@@ -371,17 +393,8 @@ func (factory *ClientFactory) buildEdgeConfig(endpoint *portainer.Endpoint, fips
 	config.QPS = defaultKubeClientQPS
 	config.Burst = defaultKubeClientBurst
 
-	// The agent verifies this signature unless it is running in FIPS mode, where it
-	// relies on mTLS instead. Skip sending it to match that behaviour.
-	if !fipsMode {
-		signature, err := factory.signatureService.CreateSignature(portainer.PortainerAgentSignatureMessage)
-		if err != nil {
-			return nil, err
-		}
-
-		config.Wrap(func(rt http.RoundTripper) http.RoundTripper {
-			return NewAgentHeaderRoundTripper(signature, factory.signatureService.EncodedPublicKey(), rt)
-		})
+	if err := factory.wrapAgentTransport(config, fipsMode); err != nil {
+		return nil, err
 	}
 
 	return config, nil

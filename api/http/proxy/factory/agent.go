@@ -11,6 +11,7 @@ import (
 	"github.com/portainer/portainer/api/http/proxy/factory/agent"
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/url"
+	"github.com/portainer/portainer/pkg/agentidentity"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 
 	"github.com/pkg/errors"
@@ -34,17 +35,18 @@ func (factory *ProxyFactory) NewAgentProxy(endpoint *portainer.Endpoint) (*Proxy
 }
 
 // NewKubernetesDeployerAgentProxy creates a new instance of ProxyServer that
-// sends the given, already-resolved Kubernetes ServiceAccount token to the
-// agent, so callers that build requests directly (outside Portainer's own HTTP
-// middleware chain, e.g. KubernetesDeployer) reach the cluster as that
-// identity instead of the agent falling back to its own credentials.
-func (factory *ProxyFactory) NewKubernetesDeployerAgentProxy(endpoint *portainer.Endpoint, token string) (*ProxyServer, error) {
+// sends requests as the given, already-resolved identity, so callers that
+// build requests directly (outside Portainer's own HTTP middleware chain, e.g.
+// KubernetesDeployer) reach the agent as that identity.
+func (factory *ProxyFactory) NewKubernetesDeployerAgentProxy(endpoint *portainer.Endpoint, identity agentidentity.Identity) (*ProxyServer, error) {
 	endpointURL, innerTransport, err := factory.resolveAgentProxyTarget(endpoint)
 	if err != nil {
 		return nil, err
 	}
 
-	return newLocalProxyServer(endpointURL, agent.NewKubernetesTransport(factory.signatureService, innerTransport, token))
+	transport := agentidentity.NewTransport(identity, factory.signatureService, agent.NewTransport(factory.signatureService, innerTransport))
+
+	return newLocalProxyServer(endpointURL, transport)
 }
 
 // resolveAgentProxyTarget returns the agent's URL and the transport that reaches it

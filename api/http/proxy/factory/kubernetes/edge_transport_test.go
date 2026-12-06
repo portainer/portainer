@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/testhelpers"
 
 	"github.com/stretchr/testify/require"
@@ -67,6 +68,7 @@ func TestEdgeTransport_roundTrip_SignsOnlyOutsideFIPSMode(t *testing.T) {
 			// The Edge keep-alive is unrelated to the signature and must fire in
 			// both modes.
 			require.Equal(t, []portainer.EndpointID{1}, tunnelService.updateLastActivityCalls)
+			require.Equal(t, string(agentsign.ReasonAdmin), capturedHeaders.Get(agentsign.ReasonHeader))
 		})
 	}
 }

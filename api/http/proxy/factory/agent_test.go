@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/testhelpers"
 
 	"github.com/stretchr/testify/require"
@@ -55,15 +57,36 @@ func TestNewKubernetesDeployerAgentProxy_ForwardsServiceAccountToken(t *testing.
 	endpoint, agentHeaders := newFakeAgent(t)
 	factory := &ProxyFactory{signatureService: testhelpers.NewSignatureService(t)}
 
-	proxyServer, err := factory.NewKubernetesDeployerAgentProxy(endpoint, "user-sa-token")
+	user, err := agentidentity.User("user-sa-token")
+	require.NoError(t, err)
+
+	proxyServer, err := factory.NewKubernetesDeployerAgentProxy(endpoint, user)
 	require.NoError(t, err)
 	defer proxyServer.Close()
 
 	headers := sendThroughAgentProxy(t, agentHeaders, proxyServer)
 
 	require.Equal(t, "user-sa-token", headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
+	require.Empty(t, headers.Get(agentsign.ReasonHeader))
 	require.Empty(t, headers.Get("Authorization"))
 	require.NotEmpty(t, headers.Get(portainer.PortainerAgentSignatureHeader))
+}
+
+func TestNewKubernetesDeployerAgentProxy_SignsAnAdministratorsRequest(t *testing.T) {
+	t.Parallel()
+
+	endpoint, agentHeaders := newFakeAgent(t)
+	factory := &ProxyFactory{signatureService: testhelpers.NewSignatureService(t)}
+
+	proxyServer, err := factory.NewKubernetesDeployerAgentProxy(endpoint, agentidentity.Privileged(agentsign.ReasonAdmin))
+	require.NoError(t, err)
+	defer proxyServer.Close()
+
+	headers := sendThroughAgentProxy(t, agentHeaders, proxyServer)
+
+	require.Empty(t, headers.Values(portainer.PortainerAgentKubernetesSATokenHeader))
+	require.Equal(t, string(agentsign.ReasonAdmin), headers.Get(agentsign.ReasonHeader))
+	require.NotEmpty(t, headers.Get(agentsign.SignatureHeader))
 }
 
 func TestNewAgentProxy_SendsNoServiceAccountToken(t *testing.T) {

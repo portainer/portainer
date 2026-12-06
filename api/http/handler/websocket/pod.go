@@ -11,6 +11,8 @@ import (
 	kubecli "github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/ws"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 
@@ -79,9 +81,16 @@ func (handler *Handler) websocketPodExec(w http.ResponseWriter, r *http.Request)
 		return httperror.InternalServerError("Unable to get user service account token", err)
 	}
 
+	identity := agentidentity.Privileged(agentsign.ReasonAdmin)
+	if !isAdminToken {
+		if identity, err = agentidentity.User(serviceAccountToken); err != nil {
+			return httperror.InternalServerError("Unable to get user service account token", err)
+		}
+	}
+
 	params := &webSocketRequestParams{
 		endpoint: endpoint,
-		token:    serviceAccountToken,
+		identity: &identity,
 	}
 
 	r.Header.Del("Origin")

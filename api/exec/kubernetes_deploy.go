@@ -10,6 +10,8 @@ import (
 	"github.com/portainer/portainer/api/http/proxy/factory"
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	"github.com/portainer/portainer/pkg/libkubectl"
 
 	"github.com/pkg/errors"
@@ -37,38 +39,42 @@ func NewKubernetesDeployer(kubernetesTokenCacheManager *kubernetes.TokenCacheMan
 	}
 }
 
-func (deployer *KubernetesDeployer) getToken(userID portainer.UserID, endpoint *portainer.Endpoint, setLocalAdminToken bool) (string, error) {
+// getToken returns the service account token a deploy by userID acts with, and
+// the identity an agent acts as for it. An agent has no administrator token, so
+// an administrator gets "" and the agent's own identity.
+func (deployer *KubernetesDeployer) getToken(userID portainer.UserID, endpoint *portainer.Endpoint, setLocalAdminToken bool) (string, agentidentity.Identity, error) {
 	kubeCLI, err := deployer.kubernetesClientFactory.GetPrivilegedKubeClient(endpoint)
 	if err != nil {
-		return "", err
+		return "", agentidentity.Identity{}, err
 	}
 
 	tokenCache := deployer.kubernetesTokenCacheManager.GetOrCreateTokenCache(endpoint.ID)
 
 	tokenManager, err := kubernetes.NewTokenManager(kubeCLI, deployer.dataStore, tokenCache, setLocalAdminToken)
 	if err != nil {
-		return "", err
+		return "", agentidentity.Identity{}, err
 	}
 
 	user, err := deployer.dataStore.User().Read(userID)
 	if err != nil {
-		return "", errors.Wrap(err, "failed to fetch the user")
+		return "", agentidentity.Identity{}, errors.Wrap(err, "failed to fetch the user")
 	}
 
 	if user.Role == portainer.AdministratorRole {
-		return tokenManager.GetAdminServiceAccountToken(), nil
+		return tokenManager.GetAdminServiceAccountToken(), agentidentity.Privileged(agentsign.ReasonAdmin), nil
 	}
 
 	token, err := tokenManager.GetUserServiceAccountToken(int(user.ID), endpoint.ID)
 	if err != nil {
-		return "", err
+		return "", agentidentity.Identity{}, err
 	}
 
-	if token == "" {
-		return "", errors.New("can not get a valid user service account token")
+	identity, err := agentidentity.User(token)
+	if err != nil {
+		return "", agentidentity.Identity{}, errors.Wrap(err, "can not get a valid user service account token")
 	}
 
-	return token, nil
+	return token, identity, nil
 }
 
 // Deploy upserts Kubernetes resources defined in manifest(s)
@@ -82,14 +88,14 @@ func (deployer *KubernetesDeployer) Remove(ctx context.Context, userID portainer
 }
 
 func (deployer *KubernetesDeployer) command(ctx context.Context, operation string, userID portainer.UserID, endpoint *portainer.Endpoint, resources []string, namespace string) (string, error) {
-	token, err := deployer.getToken(userID, endpoint, endpoint.Type == portainer.KubernetesLocalEnvironment)
+	token, identity, err := deployer.getToken(userID, endpoint, endpoint.Type == portainer.KubernetesLocalEnvironment)
 	if err != nil {
 		return "", errors.Wrap(err, "failed generating a user token")
 	}
 
 	serverURL := libkubectl.InClusterServerURL
 	if endpoint.Type == portainer.AgentOnKubernetesEnvironment || endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment {
-		url, proxy, err := deployer.getAgentURL(endpoint, token)
+		url, proxy, err := deployer.getAgentURL(endpoint, identity)
 		if err != nil {
 			return "", errors.WithMessage(err, "failed generating endpoint URL")
 		}
@@ -122,8 +128,8 @@ func (deployer *KubernetesDeployer) command(ctx context.Context, operation strin
 	return output, nil
 }
 
-func (deployer *KubernetesDeployer) getAgentURL(endpoint *portainer.Endpoint, token string) (string, *factory.ProxyServer, error) {
-	proxy, err := deployer.proxyManager.CreateKubernetesDeployerAgentProxyServer(endpoint, token)
+func (deployer *KubernetesDeployer) getAgentURL(endpoint *portainer.Endpoint, identity agentidentity.Identity) (string, *factory.ProxyServer, error) {
+	proxy, err := deployer.proxyManager.CreateKubernetesDeployerAgentProxyServer(endpoint, identity)
 	if err != nil {
 		return "", nil, err
 	}

@@ -2,10 +2,12 @@ package testhelpers
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/crypto"
+	"github.com/portainer/portainer/pkg/agentsign"
 )
 
 // Fixed values the stub signature service signs with, so tests can assert which
@@ -49,16 +51,33 @@ func (s *stubSignatureService) EncodedPublicKey() string {
 	return StubPublicKey
 }
 
+func (s *stubSignatureService) SignRequest(r *http.Request, _ []byte, reason agentsign.Reason) error {
+	return stubSignRequest(r, reason)
+}
+
+// stubSignRequest stamps r with reason and the fixed stub signature.
+func stubSignRequest(r *http.Request, reason agentsign.Reason) error {
+	r.Header.Set(agentsign.ReasonHeader, string(reason))
+	r.Header.Set(agentsign.SignatureHeader, StubSignature)
+
+	return nil
+}
+
 type failingSignatureService struct {
 	portainer.DigitalSignatureService
 }
 
 // NewFailingSignatureService returns a signature service whose CreateSignature
-// always fails, so tests can tell whether the signature was computed at all.
+// always fails, so tests can tell whether the legacy signature was computed at
+// all. Its SignRequest succeeds like the stub's.
 func NewFailingSignatureService() *failingSignatureService {
 	return &failingSignatureService{}
 }
 
 func (s *failingSignatureService) CreateSignature(message string) (string, error) {
 	return "", ErrSignatureFailure
+}
+
+func (s *failingSignatureService) SignRequest(r *http.Request, _ []byte, reason agentsign.Reason) error {
+	return stubSignRequest(r, reason)
 }

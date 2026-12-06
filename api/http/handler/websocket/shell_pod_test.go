@@ -1,18 +1,31 @@
 package websocket
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/pkg/agentsign"
+	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhttp/request"
+	"github.com/portainer/portainer/pkg/testhelpers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 // newWebsocketTestHandler builds a websocket Handler backed by a test store with a single
@@ -138,4 +151,111 @@ func TestWebsocketShellPodExec_allowsAuthorizedNonAdmin(t *testing.T) {
 	assert.Panics(t, func() {
 		_ = handler.websocketShellPodExec(httptest.NewRecorder(), req)
 	})
+}
+
+// The kubectl shell handshake reaches the agent with a signed reason over the
+// shell pod target the server pinned in the query, so the agent can verify
+// exactly what it received. An administrator's shell pod runs as the
+// cluster-admin service account, which the agent never allows for a
+// kubectl-shell reason, so it is sent as an administrator's request.
+func TestWebsocketShellPodExec_signsTheReasonOverThePinnedTarget(t *testing.T) {
+	fips.InitFIPS(false)
+
+	tests := []struct {
+		name           string
+		role           portainer.UserRole
+		serviceAccount string
+		want           agentsign.Reason
+	}{
+		{"administrator", portainer.AdministratorRole, "portainer-sa-clusteradmin", agentsign.ReasonAdmin},
+		{"standard user", portainer.StandardUserRole, cli.UserServiceAccountName(1, "test"), agentsign.ReasonKubectlShell},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertShellHandshake(t, tt.role, tt.serviceAccount, tt.want)
+		})
+	}
+}
+
+func assertShellHandshake(t *testing.T, role portainer.UserRole, serviceAccount string, want agentsign.Reason) {
+	t.Helper()
+
+	handler, endpoint := newWebsocketTestHandler(t)
+
+	signatureService := testhelpers.NewSignatureService(t)
+	publicKey := decodePublicKey(t, signatureService.EncodedPublicKey())
+
+	type handshake struct {
+		podName string
+		reason  agentsign.Reason
+		err     error
+		token   []string
+	}
+	received := make(chan handshake, 1)
+
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reason, err := agentsign.Verify(r, nil, publicKey)
+		received <- handshake{
+			podName: r.URL.Query().Get("podName"),
+			reason:  reason,
+			err:     err,
+			token:   r.Header.Values(portainer.PortainerAgentKubernetesSATokenHeader),
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer agent.Close()
+
+	const shellPodName = "kubectl-shell-test"
+
+	clientset := kfake.NewClientset(&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: serviceAccount, Namespace: "portainer"}})
+	clientset.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		pod := action.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
+		pod.Name = shellPodName
+		pod.Status.Phase = corev1.PodRunning
+
+		return false, nil, nil
+	})
+
+	handler.SignatureService = signatureService
+	handler.KubernetesClientFactory = cli.NewTestClientFactory(endpoint.ID, cli.NewTestKubeClient(clientset))
+
+	user := &portainer.User{ID: 1, Username: "shell-user", Role: role}
+	err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := tx.User().Create(user); err != nil {
+			return err
+		}
+		endpoint.URL = strings.TrimPrefix(agent.URL, "http://")
+		endpoint.UserAccessPolicies = portainer.UserAccessPolicies{user.ID: {}}
+
+		return tx.Endpoint().UpdateEndpoint(endpoint.ID, endpoint)
+	})
+	require.NoError(t, err)
+
+	// A caller-supplied target must not survive into the signed handshake.
+	req := httptest.NewRequest(http.MethodGet, "/websocket/kubernetes-shell?endpointId=2&podName=kube-apiserver&namespace=kube-system", nil)
+	req = req.WithContext(security.StoreTokenData(req, &portainer.TokenData{ID: user.ID, Username: user.Username, Role: role}))
+
+	require.Nil(t, handler.websocketShellPodExec(httptest.NewRecorder(), req))
+
+	got := <-received
+	require.NoError(t, got.err)
+	assert.Equal(t, want, got.reason)
+	assert.Equal(t, shellPodName, got.podName)
+	assert.Empty(t, got.token)
+}
+
+func decodePublicKey(t *testing.T, encoded string) *ecdsa.PublicKey {
+	t.Helper()
+
+	der, err := hex.DecodeString(encoded)
+	require.NoError(t, err)
+
+	key, err := x509.ParsePKIXPublicKey(der)
+	require.NoError(t, err)
+
+	publicKey, ok := key.(*ecdsa.PublicKey)
+	require.True(t, ok)
+
+	return publicKey
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/logoutcontext"
+	"github.com/portainer/portainer/pkg/agentidentity"
 	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/gorilla/websocket"
@@ -48,8 +49,7 @@ func (handler *Handler) proxyAgentWebsocketRequest(w http.ResponseWriter, r *htt
 // outgoing handshake with the agent headers and drops the caller's cookies.
 func buildAgentProxyDirector(
 	signatureService portainer.DigitalSignatureService,
-	nodeName,
-	token string,
+	nodeName string,
 	fipsMode bool,
 ) (func(*http.Request, http.Header), error) {
 	// The agent verifies this signature unless it is running in FIPS mode, where it
@@ -73,8 +73,21 @@ func buildAgentProxyDirector(
 			out.Set(portainer.PortainerAgentSignatureHeader, signature)
 		}
 		out.Set(portainer.PortainerAgentTargetHeader, nodeName)
-		out.Set(portainer.PortainerAgentKubernetesSATokenHeader, token)
 	}, nil
+}
+
+// identifyHandshake returns a websocket dialer Proxy hook that sets identity on
+// the handshake request before deferring to proxy. The dialer builds that
+// request from the final URL and writes it to the wire right after this hook,
+// so the hook is the one place a signature matches what the agent receives.
+func identifyHandshake(identity agentidentity.Identity, signer agentidentity.Signer, proxy func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(r *http.Request) (*url.URL, error) {
+		if err := agentidentity.Set(r, nil, identity, signer); err != nil {
+			return nil, err
+		}
+
+		return proxy(r)
+	}
 }
 
 func (handler *Handler) doProxyWebsocketRequest(
@@ -108,12 +121,16 @@ func (handler *Handler) doProxyWebsocketRequest(
 		proxyDialer.TLSClientConfig = crypto.CreateTLSConfiguration(params.endpoint.TLSConfig.TLSSkipVerify)
 	}
 
-	director, err := buildAgentProxyDirector(handler.SignatureService, params.nodeName, params.token, fips.FIPSMode())
+	director, err := buildAgentProxyDirector(handler.SignatureService, params.nodeName, fips.FIPSMode())
 	if err != nil {
 		return err
 	}
 
 	proxy.Director = director
+
+	if params.identity != nil {
+		proxyDialer.Proxy = identifyHandshake(*params.identity, handler.SignatureService, proxyDialer.Proxy)
+	}
 
 	if isEdge {
 		handler.ReverseTunnelService.UpdateLastActivity(params.endpoint.ID)

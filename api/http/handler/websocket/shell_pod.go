@@ -6,6 +6,8 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/pkg/agentidentity"
+	"github.com/portainer/portainer/pkg/agentsign"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 )
@@ -76,8 +78,10 @@ func (handler *Handler) websocketShellPodExec(w http.ResponseWriter, r *http.Req
 	/*
 		Note: The following websocket proxying logic is duplicated from `api/http/handler/websocket/pod.go`
 	*/
+	identity := agentidentity.Privileged(shellReason(tokenData))
 	params := &webSocketRequestParams{
 		endpoint: endpoint,
+		identity: &identity,
 	}
 
 	r.Header.Del("Origin")
@@ -113,6 +117,19 @@ func (handler *Handler) websocketShellPodExec(w http.ResponseWriter, r *http.Req
 	}
 
 	return nil
+}
+
+// shellReason is why the agent execs into the shell pod as itself. An
+// administrator's shell pod runs as the cluster-admin service account, chosen
+// by the same role check in GetPortainerUserServiceAccount, so it is an
+// administrator's request; any other user's is a kubectl shell, which the agent
+// only allows into a pod running as a user service account.
+func shellReason(tokenData *portainer.TokenData) agentsign.Reason {
+	if tokenData.Role == portainer.AdministratorRole {
+		return agentsign.ReasonAdmin
+	}
+
+	return agentsign.ReasonKubectlShell
 }
 
 func setPodExecTarget(u *url.URL, shellPod *portainer.KubernetesShellPod) {

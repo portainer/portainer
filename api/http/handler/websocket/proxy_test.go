@@ -31,7 +31,7 @@ func TestBuildAgentProxyDirector_SignsOnlyOutsideFIPSMode(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			director, err := buildAgentProxyDirector(testhelpers.NewSignatureService(t), "node-1", "sa-token", test.fipsMode)
+			director, err := buildAgentProxyDirector(testhelpers.NewSignatureService(t), "node-1", test.fipsMode)
 			require.NoError(t, err)
 			require.NotNil(t, director)
 
@@ -46,10 +46,9 @@ func TestBuildAgentProxyDirector_SignsOnlyOutsideFIPSMode(t *testing.T) {
 				require.Empty(t, headers.Get(portainer.PortainerAgentSignatureHeader))
 			}
 
-			// The node target and service account token are unrelated to the
-			// signature and must be sent in both modes.
+			// The node target is unrelated to the signature and must be sent in
+			// both modes.
 			require.Equal(t, "node-1", headers.Get(portainer.PortainerAgentTargetHeader))
-			require.Equal(t, "sa-token", headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
 		})
 	}
 }
@@ -59,7 +58,7 @@ func TestBuildAgentProxyDirector_SignsOnlyOutsideFIPSMode(t *testing.T) {
 func TestBuildAgentProxyDirector_FIPSModeNeverCreatesSignature(t *testing.T) {
 	t.Parallel()
 
-	director, err := buildAgentProxyDirector(testhelpers.NewFailingSignatureService(), "node-1", "sa-token", true)
+	director, err := buildAgentProxyDirector(testhelpers.NewFailingSignatureService(), "node-1", true)
 	require.NoError(t, err)
 	require.NotNil(t, director)
 
@@ -73,7 +72,7 @@ func TestBuildAgentProxyDirector_FIPSModeNeverCreatesSignature(t *testing.T) {
 func TestBuildAgentProxyDirector_SignatureFailurePropagatesOutsideFIPSMode(t *testing.T) {
 	t.Parallel()
 
-	director, err := buildAgentProxyDirector(testhelpers.NewFailingSignatureService(), "node-1", "sa-token", false)
+	director, err := buildAgentProxyDirector(testhelpers.NewFailingSignatureService(), "node-1", false)
 	require.ErrorContains(t, err, "signature failure")
 	require.Nil(t, director)
 }
@@ -100,7 +99,7 @@ func TestBuildAgentProxyDirector_DropsCookie(t *testing.T) {
 	require.NoError(t, err)
 	agentURL.Scheme = "ws"
 
-	director, err := buildAgentProxyDirector(testhelpers.NewSignatureService(t), "node-1", "sa-token", false)
+	director, err := buildAgentProxyDirector(testhelpers.NewSignatureService(t), "node-1", false)
 	require.NoError(t, err)
 
 	proxy := websocketproxy.NewProxy(agentURL)
