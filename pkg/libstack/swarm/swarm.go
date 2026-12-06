@@ -425,29 +425,71 @@ func encodeRegistryAuth(image string, registries []configtypes.AuthConfig) (stri
 		return "", fmt.Errorf("failed to parse image reference %q: %w", image, err)
 	}
 
-	domain := reference.Domain(named)
+	r, found := findImageRegistry(named, registries)
+	if !found {
+		return "", nil
+	}
+
+	encoded, err := registrytypes.EncodeAuthConfig(registrytypes.AuthConfig{
+		Username:      r.Username,
+		Password:      r.Password,
+		ServerAddress: r.ServerAddress,
+		Auth:          r.Auth,
+		IdentityToken: r.IdentityToken,
+		RegistryToken: r.RegistryToken,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to encode auth for registry %s: %w", r.ServerAddress, err)
+	}
+
+	return encoded, nil
+}
+
+// findImageRegistry returns the registry whose address points at the image's host.
+// When several registries share that host, such as one per Harbor project, the one
+// whose path is the longest prefix of the image path wins.
+func findImageRegistry(image reference.Named, registries []configtypes.AuthConfig) (configtypes.AuthConfig, bool) {
+	domain := reference.Domain(image)
 	if domain == "docker.io" {
 		domain = dockerregistry.IndexServer
 	}
 
+	imagePath := reference.Path(image)
+
+	var match configtypes.AuthConfig
+	matchPathLength := -1
+
 	for _, r := range registries {
-		if r.ServerAddress == domain {
-			encoded, err := registrytypes.EncodeAuthConfig(registrytypes.AuthConfig{
-				Username:      r.Username,
-				Password:      r.Password,
-				ServerAddress: r.ServerAddress,
-				Auth:          r.Auth,
-				IdentityToken: r.IdentityToken,
-				RegistryToken: r.RegistryToken,
-			})
-			if err != nil {
-				return "", fmt.Errorf("failed to encode auth for registry %s: %w", domain, err)
-			}
-			return encoded, nil
+		host, path := splitRegistryAddress(r.ServerAddress)
+		if host != domain || !isPathPrefix(path, imagePath) || len(path) <= matchPathLength {
+			continue
 		}
+
+		match = r
+		matchPathLength = len(path)
 	}
 
-	return "", nil
+	return match, matchPathLength >= 0
+}
+
+// splitRegistryAddress splits a registry address as typed by a user, such as
+// "https://registry.example.com/project/", into its host and its path.
+func splitRegistryAddress(address string) (host, path string) {
+	if address == dockerregistry.IndexServer {
+		return address, ""
+	}
+
+	address = strings.TrimPrefix(address, "https://")
+	address = strings.TrimPrefix(address, "http://")
+	address = strings.Trim(address, "/")
+
+	host, path, _ = strings.Cut(address, "/")
+
+	return host, path
+}
+
+func isPathPrefix(prefix, imagePath string) bool {
+	return prefix == "" || imagePath == prefix || strings.HasPrefix(imagePath, prefix+"/")
 }
 
 func deployServices(

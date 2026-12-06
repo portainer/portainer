@@ -12,6 +12,7 @@ import (
 	"github.com/docker/cli/cli/compose/convert"
 	composetypes "github.com/docker/cli/cli/compose/types"
 	configtypes "github.com/docker/cli/cli/config/types"
+	registrytypes "github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/swarm"
 	"github.com/docker/docker/client"
 	dockerregistry "github.com/docker/docker/registry"
@@ -254,6 +255,89 @@ func Test_encodeRegistryAuth(t *testing.T) {
 			} else {
 				require.Equal(t, tt.expectedAuth, got)
 			}
+		})
+	}
+}
+
+func Test_encodeRegistryAuth_registryAddressForms(t *testing.T) {
+	t.Parallel()
+
+	const image = "registry.example.com:5000/team-a/app:1.0"
+
+	registry := func(username, address string) configtypes.AuthConfig {
+		return configtypes.AuthConfig{ServerAddress: address, Username: username, Password: "pass"}
+	}
+
+	tests := []struct {
+		name             string
+		registries       []configtypes.AuthConfig
+		expectedUsername string
+	}{
+		{
+			name:             "finds credentials when the URL is the image host",
+			registries:       []configtypes.AuthConfig{registry("host-robot", "registry.example.com:5000")},
+			expectedUsername: "host-robot",
+		},
+		{
+			name:             "finds credentials when the URL starts with http://",
+			registries:       []configtypes.AuthConfig{registry("host-robot", "http://registry.example.com:5000")},
+			expectedUsername: "host-robot",
+		},
+		{
+			name:             "finds credentials when the URL includes the image project",
+			registries:       []configtypes.AuthConfig{registry("team-a-robot", "registry.example.com:5000/team-a")},
+			expectedUsername: "team-a-robot",
+		},
+		{
+			name:             "finds credentials when the project URL has https:// and a slash",
+			registries:       []configtypes.AuthConfig{registry("team-a-robot", "https://registry.example.com:5000/team-a/")},
+			expectedUsername: "team-a-robot",
+		},
+		{
+			name:       "finds no credentials when the URL includes another project",
+			registries: []configtypes.AuthConfig{registry("team-b-robot", "registry.example.com:5000/team-b")},
+		},
+		{
+			name:       "finds no credentials when the URL project is only a name prefix",
+			registries: []configtypes.AuthConfig{registry("team-robot", "registry.example.com:5000/team")},
+		},
+		{
+			name:       "finds no credentials when the URL has a different port",
+			registries: []configtypes.AuthConfig{registry("other-port-robot", "registry.example.com")},
+		},
+		{
+			name: "finds the image project credentials over another project",
+			registries: []configtypes.AuthConfig{
+				registry("team-b-robot", "registry.example.com:5000/team-b"),
+				registry("team-a-robot", "registry.example.com:5000/team-a"),
+			},
+			expectedUsername: "team-a-robot",
+		},
+		{
+			name: "finds the longest match: the image project credentials over the bare host",
+			registries: []configtypes.AuthConfig{
+				registry("host-robot", "registry.example.com:5000"),
+				registry("team-a-robot", "registry.example.com:5000/team-a"),
+			},
+			expectedUsername: "team-a-robot",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			encoded, err := encodeRegistryAuth(image, tt.registries)
+			require.NoError(t, err)
+
+			if tt.expectedUsername == "" {
+				require.Empty(t, encoded)
+				return
+			}
+
+			decoded, err := registrytypes.DecodeAuthConfig(encoded)
+			require.NoError(t, err)
+			require.Equal(t, tt.expectedUsername, decoded.Username)
 		})
 	}
 }
