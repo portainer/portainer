@@ -6,7 +6,7 @@ describe('intervalValidation', () => {
   it('rejects empty value with invalid duration format message', async () => {
     const schema = intervalValidation();
     await expect(schema.validate('')).rejects.toThrow(
-      'Invalid duration format. Use formats like 5m, 1h30m, 7d, or 300s'
+      'Invalid duration format. Use formats like 5m, 1h30m, or 300s'
     );
   });
 
@@ -32,7 +32,10 @@ describe('intervalValidation', () => {
       'Minimum interval is 1m'
     );
     await expect(schema.validate('abc')).rejects.toThrow(
-      'Invalid duration format. Use formats like 5m, 1h30m, 7d, or 300s'
+      'Invalid duration format. Use formats like 5m, 1h30m, or 300s'
+    );
+    await expect(schema.validate('7d')).rejects.toThrow(
+      'Invalid duration format. Use formats like 5m, 1h30m, or 300s'
     );
   });
 });

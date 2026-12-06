@@ -29,23 +29,20 @@ describe('durationValidation', () => {
       await expect(schema.validate('30s')).resolves.toBe('30s');
       await expect(schema.validate('5m')).resolves.toBe('5m');
       await expect(schema.validate('1h')).resolves.toBe('1h');
-      await expect(schema.validate('7d')).resolves.toBe('7d');
     });
 
     it('accepts decimal values', async () => {
       await expect(schema.validate('1.5h')).resolves.toBe('1.5h');
-      await expect(schema.validate('0.5d')).resolves.toBe('0.5d');
     });
 
     it('accepts chained units', async () => {
       await expect(schema.validate('1h30m')).resolves.toBe('1h30m');
-      await expect(schema.validate('2d12h')).resolves.toBe('2d12h');
       await expect(schema.validate('2h45m30s')).resolves.toBe('2h45m30s');
     });
 
     it('accepts zero and large values', async () => {
       await expect(schema.validate('0s')).resolves.toBe('0s');
-      await expect(schema.validate('365d')).resolves.toBe('365d');
+      await expect(schema.validate('8760h')).resolves.toBe('8760h');
     });
   });
 
@@ -54,6 +51,12 @@ describe('durationValidation', () => {
 
     it('rejects numbers without units', async () => {
       await expect(schema.validate('300')).rejects.toThrow(
+        'Invalid duration format'
+      );
+    });
+
+    it.each(['7d', '0.5d', '2d12h'])('rejects day unit %s', async (value) => {
+      await expect(schema.validate(value)).rejects.toThrow(
         'Invalid duration format'
       );
     });
