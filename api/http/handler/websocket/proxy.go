@@ -45,7 +45,7 @@ func (handler *Handler) proxyAgentWebsocketRequest(w http.ResponseWriter, r *htt
 }
 
 // buildAgentProxyDirector returns the websocketproxy director that decorates the
-// outgoing handshake with the agent headers.
+// outgoing handshake with the agent headers and drops the caller's cookies.
 func buildAgentProxyDirector(
 	signatureService portainer.DigitalSignatureService,
 	nodeName,
@@ -66,6 +66,8 @@ func buildAgentProxyDirector(
 	}
 
 	return func(_ *http.Request, out http.Header) {
+		out.Del("Cookie")
+
 		if !fipsMode {
 			out.Set(portainer.PortainerAgentPublicKeyHeader, publicKey)
 			out.Set(portainer.PortainerAgentSignatureHeader, signature)
