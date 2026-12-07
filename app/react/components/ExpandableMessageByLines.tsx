@@ -65,6 +65,7 @@ export function ExpandableMessageByLines({
           color="link"
           size="xsmall"
           onClick={() => setIsExpanded(!isExpanded)}
+          aria-expanded={isExpanded}
           className="!ml-0 mt-1 !p-0"
           data-cy="expandable-message-lines-button"
         >

@@ -1,7 +1,5 @@
 import { CellContext, createColumnHelper } from '@tanstack/react-table';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
-import { useState } from 'react';
 import _ from 'lodash';
 
 import UpdatesAvailable from '@/assets/ico/icon_updates-available.svg?c';
@@ -11,17 +9,21 @@ import { isBE } from '@/react/portainer/feature-flags/feature-flags.service';
 import { getDashboardRoute } from '@/react/portainer/environments/utils';
 import { GitCommitLink } from '@/react/portainer/gitops/GitCommitLink';
 
-import { Button } from '@@/buttons';
 import { Icon } from '@@/Icon';
 import { Link } from '@@/Link';
+import { ExpandableMessageByLines } from '@@/ExpandableMessageByLines';
 
 import { DeploymentStatus, EdgeStackStatus, StatusType } from '../../types';
 
 import { EnvironmentActions } from './EnvironmentActions';
 import { ActionStatus } from './ActionStatus';
 import { EdgeStackEnvironment } from './types';
+import { getPendingNote } from './pendingNote';
 
 const columnHelper = createColumnHelper<EdgeStackEnvironment>();
+// notes are short and end with the deadline, so they get more lines than errors
+const ERROR_MAX_LINES = 2;
+const NOTE_MAX_LINES = 5;
 
 export const columns = _.compact([
   columnHelper.accessor('Name', {
@@ -49,6 +51,14 @@ export const columns = _.compact([
           {env.StackStatus.Status.map((s) => (
             <li key={`status-${s.Type}-${s.Time}`}>
               <Status value={s.Type} />
+              {s.Type === StatusType.Pending && (
+                <CellText
+                  maxLines={NOTE_MAX_LINES}
+                  className="text-muted small"
+                >
+                  {getPendingNote(env)}
+                </CellText>
+              )}
             </li>
           ))}
         </ul>
@@ -120,32 +130,42 @@ function ErrorCell({
   getValue,
   row,
 }: CellContext<EdgeStackEnvironment, string>) {
-  const [isExpanded, setIsExpanded] = useState(false);
-
   const value = getValue();
   if (!value) {
     return '-';
   }
 
   return (
-    <Button
-      color="none"
-      className="flex cursor-pointer"
-      onClick={() => setIsExpanded(!isExpanded)}
+    <CellText
+      maxLines={ERROR_MAX_LINES}
       data-cy={`edge-stack-environment-error-${row.index}`}
     >
-      <div className="pr-1 pt-0.5">
-        <Icon icon={isExpanded ? ChevronDown : ChevronRight} />
-      </div>
-      <div
-        className={clsx('overflow-hidden whitespace-normal break-keep', {
-          'line-clamp-1': !isExpanded,
-          'min-w-[150px]': isExpanded,
-        })}
-      >
-        {value}
-      </div>
-    </Button>
+      {value}
+    </CellText>
+  );
+}
+
+// clamps long text, with Show more for the rest
+function CellText({
+  children,
+  maxLines,
+  className,
+  'data-cy': dataCy,
+}: {
+  children: string;
+  maxLines: typeof ERROR_MAX_LINES | typeof NOTE_MAX_LINES;
+  className?: string;
+  'data-cy'?: string;
+}) {
+  return (
+    <div
+      className={clsx('min-w-[14rem] max-w-xs whitespace-normal', className)}
+      data-cy={dataCy}
+    >
+      <ExpandableMessageByLines maxLines={maxLines}>
+        {children}
+      </ExpandableMessageByLines>
+    </div>
   );
 }
 

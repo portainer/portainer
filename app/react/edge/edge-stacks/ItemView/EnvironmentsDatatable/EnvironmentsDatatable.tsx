@@ -24,6 +24,7 @@ import { useEdgeStack } from '../../queries/useEdgeStack';
 
 import { EdgeStackEnvironment } from './types';
 import { columns } from './columns';
+import { getNoteRefetchInterval } from './noteRefetchInterval';
 
 const tableKey = 'edge-stacks-environment';
 
@@ -52,15 +53,21 @@ export function EnvironmentsDatatable() {
     getEdgeStackStatusType
   );
   const tableState = useTableState(settingsStore, tableKey);
-  const environmentsQuery = useEnvironmentList({
-    pageLimit: tableState.pageSize,
-    page: page + 1,
-    search: tableState.search,
-    sort: getSortType(tableState.sortBy?.id),
-    order: tableState.sortBy?.desc ? 'desc' : 'asc',
-    edgeStackId: stackId,
-    edgeStackStatus: statusFilter,
-  });
+  const environmentsQuery = useEnvironmentList(
+    {
+      pageLimit: tableState.pageSize,
+      page: page + 1,
+      search: tableState.search,
+      sort: getSortType(tableState.sortBy?.id),
+      order: tableState.sortBy?.desc ? 'desc' : 'asc',
+      edgeStackId: stackId,
+      edgeStackStatus: statusFilter,
+    },
+    {
+      refetchInterval: (data) =>
+        getNoteRefetchInterval(edgeStackQuery.data, data?.value),
+    }
+  );
 
   const currentFileVersion =
     edgeStackQuery.data?.StackFileVersion?.toString() || '';
