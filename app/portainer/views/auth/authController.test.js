@@ -93,6 +93,16 @@ describe('postLoginSteps', () => {
     expect($window.location.href).toBe(AUTH_URL);
   });
 
+  it('ignores a returnUrl that points at the API', async () => {
+    getReturnUrl.mockReturnValue('/api/endpoints/1/kubernetes/api/v1/namespaces/default/services/http:web:80/proxy/');
+    const { controller, $state, $window } = buildController();
+
+    await controller.postLoginSteps();
+
+    expect($state.go).toHaveBeenCalledWith('portainer.home');
+    expect($window.location.href).toBe(AUTH_URL);
+  });
+
   it('routes a same-document returnUrl through ui-router instead of location.href', async () => {
     getReturnUrl.mockReturnValue('#!/docker/dashboard');
     const { controller, $state, $window, $urlService } = buildController({
