@@ -2,7 +2,6 @@ package endpointedge
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -96,6 +95,19 @@ func (handler *Handler) endpointEdgeStatusInspect(w http.ResponseWriter, r *http
 
 	firstConn := endpoint.LastCheckInDate == 0
 
+	if endpoint.EdgeID == "" {
+		settings, err := handler.DataStore.Settings().Settings()
+		if err != nil {
+			return httperror.InternalServerError("Unable to retrieve settings", err)
+		}
+
+		if settings.EnforceEdgeID {
+			return httperror.Forbidden("Permission denied to access environment. The device has not been trusted yet", fmt.Errorf("blank Edge identifier. Environment ID: %d", endpoint.ID))
+		}
+
+		endpoint.EdgeID = r.Header.Get(portainer.PortainerAgentEdgeIDHeader)
+	}
+
 	if err := handler.requestBouncer.AuthorizedEdgeEndpointOperation(r, endpoint); err != nil {
 		return httperror.Forbidden("Permission denied to access environment. The device has not been trusted yet", fmt.Errorf("unauthorized Edge endpoint operation: %w. Environment ID: %d", err, endpoint.ID))
 	}
@@ -124,7 +136,12 @@ func (handler *Handler) endpointEdgeStatusInspect(w http.ResponseWriter, r *http
 }
 
 func (handler *Handler) parseHeaders(r *http.Request, endpoint *portainer.Endpoint) error {
-	endpoint.EdgeID = cmp.Or(endpoint.EdgeID, r.Header.Get(portainer.PortainerAgentEdgeIDHeader))
+	edgeID := r.Header.Get(portainer.PortainerAgentEdgeIDHeader)
+	if endpoint.EdgeID == "" {
+		endpoint.EdgeID = edgeID
+	} else if endpoint.EdgeID != edgeID {
+		return httperror.Forbidden("Permission denied to access environment", errors.New("invalid Edge identifier"))
+	}
 
 	agentPlatform, agentPlatformErr := parseAgentPlatform(r)
 	if agentPlatformErr != nil {

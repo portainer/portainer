@@ -45,7 +45,16 @@ func (handler *Handler) endpointAssociationDelete(w http.ResponseWriter, r *http
 		return httperror.BadRequest("Invalid environment type", errors.New("Invalid environment type"))
 	}
 
-	endpoint.EdgeID = ""
+	settings, err := handler.DataStore.Settings().Settings()
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve the settings from the database", err)
+	}
+
+	if !settings.EnforceEdgeID {
+		endpoint.EdgeID = ""
+	}
+
+	endpoint.LastCheckInDate = 0
 	endpoint.Snapshots = []portainer.DockerSnapshot{}
 	endpoint.Kubernetes.Snapshots = []portainer.KubernetesSnapshot{}
 

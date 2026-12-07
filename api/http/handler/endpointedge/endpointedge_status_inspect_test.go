@@ -17,6 +17,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/api/roar"
+	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
 	"github.com/segmentio/encoding/json"
 	"github.com/stretchr/testify/assert"
@@ -237,6 +238,14 @@ func TestEmptyEdgeIdWithAgentPlatformHeader(t *testing.T) {
 	t.Parallel()
 	handler := mustSetupHandler(t)
 
+	// Pairing on first connect is only allowed when EnforceEdgeID is off
+	settings, err := handler.DataStore.Settings().Settings()
+	require.NoError(t, err)
+
+	settings.EnforceEdgeID = false
+	err = handler.DataStore.Settings().UpdateSettings(settings)
+	require.NoError(t, err)
+
 	endpointID := portainer.EndpointID(44)
 	edgeId := "edge-id"
 	endpoint := portainer.Endpoint{
@@ -437,4 +446,74 @@ func TestEdgeJobsResponse(t *testing.T) {
 	f(endpointFromStaticEdgeGroup, 1)
 	f(endpointFromDynamicEdgeGroup, 1)
 	f(unrelatedEndpoint, 0)
+}
+
+func TestEmptyEdgeIdRejectedWhenEnforced(t *testing.T) {
+	t.Parallel()
+	handler := mustSetupHandler(t)
+
+	settings, err := handler.DataStore.Settings().Settings()
+	require.NoError(t, err)
+
+	settings.EnforceEdgeID = true
+	err = handler.DataStore.Settings().UpdateSettings(settings)
+	require.NoError(t, err)
+
+	endpoint := portainer.Endpoint{
+		ID:          portainer.EndpointID(45),
+		Name:        "test-endpoint-45",
+		Type:        portainer.EdgeAgentOnDockerEnvironment,
+		URL:         "https://portainer.io:9443",
+		UserTrusted: true,
+	}
+
+	err = createEndpoint(handler, endpoint, portainer.EndpointRelation{EndpointID: endpoint.ID})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/endpoints/%d/edge/status", endpoint.ID), nil)
+	req.Header.Set(portainer.PortainerAgentEdgeIDHeader, "attacker-chosen")
+	req.Header.Set(portainer.HTTPResponseAgentPlatform, "1")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+
+	updatedEndpoint, err := handler.DataStore.Endpoint().Endpoint(endpoint.ID)
+	require.NoError(t, err)
+	require.Empty(t, updatedEndpoint.EdgeID)
+}
+
+func TestParseHeadersEdgeID(t *testing.T) {
+	t.Parallel()
+	handler := mustSetupHandler(t)
+
+	f := func(storedEdgeID, headerEdgeID string, wantErr bool, wantEdgeID string) {
+		t.Helper()
+
+		endpoint := &portainer.Endpoint{ID: 1, EdgeID: storedEdgeID}
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set(portainer.PortainerAgentEdgeIDHeader, headerEdgeID)
+		req.Header.Set(portainer.HTTPResponseAgentPlatform, strconv.Itoa(int(portainer.AgentPlatformDocker)))
+
+		err := handler.parseHeaders(req, endpoint)
+		if wantErr {
+			var handlerErr *httperror.HandlerError
+			require.ErrorAs(t, err, &handlerErr)
+			require.Equal(t, http.StatusForbidden, handlerErr.StatusCode)
+		} else {
+			require.NoError(t, err)
+		}
+
+		require.Equal(t, wantEdgeID, endpoint.EdgeID)
+	}
+
+	// A blank stored Edge ID takes the agent's one
+	f("", "edge-id", false, "edge-id")
+
+	// A matching Edge ID is accepted
+	f("edge-id", "edge-id", false, "edge-id")
+
+	// A mismatched Edge ID is rejected and the stored one is kept
+	f("edge-id", "other-id", true, "edge-id")
 }

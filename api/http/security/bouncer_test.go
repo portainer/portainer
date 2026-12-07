@@ -711,3 +711,33 @@ func TestTokenScope_EnvironmentBinding(t *testing.T) {
 		require.NoError(t, authorize(t, legacy, other))
 	})
 }
+
+func TestAuthorizedEdgeEndpointOperation(t *testing.T) {
+	t.Parallel()
+
+	bouncer := &RequestBouncer{}
+
+	f := func(storedEdgeID, headerEdgeID string, wantErr bool) {
+		t.Helper()
+
+		endpoint := &portainer.Endpoint{ID: 1, Type: portainer.EdgeAgentOnDockerEnvironment, EdgeID: storedEdgeID}
+
+		req := httptest.NewRequest(http.MethodGet, "/api/endpoints/1/edge/status", nil)
+		req.Header.Set(portainer.PortainerAgentEdgeIDHeader, headerEdgeID)
+
+		err := bouncer.AuthorizedEdgeEndpointOperation(req, endpoint)
+		require.Equal(t, wantErr, err != nil)
+	}
+
+	// A blank stored Edge ID is rejected whatever the caller sends
+	f("", "attacker-chosen", true)
+
+	// A matching Edge ID passes
+	f("edge-id", "edge-id", false)
+
+	// A mismatched Edge ID is rejected
+	f("edge-id", "other-id", true)
+
+	// A missing header is rejected
+	f("edge-id", "", true)
+}

@@ -232,7 +232,7 @@ func (bouncer *RequestBouncer) AuthorizedEdgeEndpointOperation(r *http.Request, 
 		return errors.New("missing Edge identifier")
 	}
 
-	if endpoint.EdgeID != "" && endpoint.EdgeID != edgeIdentifier {
+	if endpoint.EdgeID != edgeIdentifier {
 		return errors.New("invalid Edge identifier")
 	}
 
