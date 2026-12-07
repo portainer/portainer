@@ -333,6 +333,14 @@ func createProject(ctx context.Context, configFilepaths []string, options libsta
 		return nil, fmt.Errorf("failed to load the compose file : %w", err)
 	}
 
+	for _, services := range []types.Services{project.Services, project.DisabledServices} {
+		for name, service := range services {
+			if service.Provider != nil {
+				return nil, fmt.Errorf("service %q: provider services are not supported", name)
+			}
+		}
+	}
+
 	// Work around compose path handling
 	for i, service := range project.Services {
 		for j, envFile := range service.EnvFiles {

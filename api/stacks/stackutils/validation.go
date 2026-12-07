@@ -125,6 +125,10 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	}
 
 	for _, service := range composeConfig.Services {
+		if service.Provider != nil {
+			return fmt.Errorf("service %q: provider services are not supported", service.Name)
+		}
+
 		if !config.SecuritySettings.AllowBindMountsForRegularUsers {
 			if len(service.VolumesFrom) > 0 || service.UseAPISocket {
 				return errors.New("bind-mount disabled for non administrator users")

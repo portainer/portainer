@@ -2094,3 +2094,64 @@ services:
     network_mode: othernet
 `, nil, &NetworkAccess{Unrestricted: true}, "")
 }
+
+func TestIsValidStackFile_ProviderRejected(t *testing.T) {
+	t.Parallel()
+
+	const workingDir = "/data/compose/17"
+	const forbidden = "provider services are not supported"
+
+	f := func(yamlContent []byte, allowBindMounts bool, wantErrSubstring string) {
+		t.Helper()
+
+		err := IsValidStackFile(t.Context(), StackFileValidationConfig{
+			Content:          yamlContent,
+			SecuritySettings: &portainer.EndpointSecuritySettings{AllowBindMountsForRegularUsers: allowBindMounts},
+			NetworkAccess:    unrestrictedNetworks,
+			WorkingDir:       workingDir,
+			ProjectPath:      workingDir,
+		})
+
+		if wantErrSubstring == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErrSubstring)
+	}
+
+	// a provider service pointing at a binary inside the stack directory is rejected
+	f([]byte(`
+services:
+  x:
+    provider:
+      type: /data/compose/17/pwn
+`), false, forbidden)
+
+	// a provider service is rejected even when bind mounts are allowed
+	f([]byte(`
+services:
+  x:
+    provider:
+      type: /data/compose/17/pwn
+`), true, forbidden)
+
+	// a provider service behind a profile is rejected
+	f([]byte(`
+services:
+  x:
+    profiles: [hidden]
+    provider:
+      type: /data/compose/17/pwn
+  y:
+    image: alpine
+`), false, forbidden)
+
+	// a regular service is allowed
+	f([]byte(`
+services:
+  y:
+    image: alpine
+`), false, "")
+}

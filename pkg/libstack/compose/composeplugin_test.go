@@ -1509,3 +1509,48 @@ func (s *mockComposeService) Down(ctx context.Context, projectName string, optio
 
 	return nil
 }
+
+func Test_createProject_RejectsProviderServices(t *testing.T) {
+	t.Parallel()
+
+	f := func(content string, wantErr bool) {
+		t.Helper()
+
+		dir := t.TempDir()
+		filePath := filesystem.JoinPaths(dir, "docker-compose.yml")
+		err := os.WriteFile(filePath, []byte(content), 0o600)
+		require.NoError(t, err)
+
+		_, err = createProject(t.Context(), []string{filePath}, libstack.Options{ProjectName: "provider-test"})
+		if wantErr {
+			require.ErrorContains(t, err, "provider services are not supported")
+
+			return
+		}
+
+		require.NoError(t, err)
+	}
+
+	// Active provider service
+	f(`services:
+  x:
+    provider:
+      type: /data/compose/1/pwn
+`, true)
+
+	// Provider service hidden behind an inactive profile
+	f(`services:
+  x:
+    profiles: [hidden]
+    provider:
+      type: /data/compose/1/pwn
+  y:
+    image: alpine
+`, true)
+
+	// Regular service
+	f(`services:
+  y:
+    image: alpine
+`, false)
+}
