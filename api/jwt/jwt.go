@@ -17,7 +17,7 @@ import (
 const (
 	year = time.Hour * 24 * 365
 
-	keyLen = 32
+	SecretLen = 48
 )
 
 // Service represents a service for managing JWT tokens.
@@ -49,7 +49,7 @@ func NewService(userSessionDuration string, dataStore dataservices.DataStore) (*
 		return nil, err
 	}
 
-	secret := apikey.GenerateRandomKey(keyLen)
+	secret := apikey.GenerateRandomKey(SecretLen)
 	if secret == nil {
 		return nil, errSecretGeneration
 	}
@@ -80,7 +80,7 @@ func getOrCreateKubeSecret(dataStore dataservices.DataStore) ([]byte, error) {
 		return kubeSecret, nil
 	}
 
-	kubeSecret = apikey.GenerateRandomKey(keyLen)
+	kubeSecret = apikey.GenerateRandomKey(SecretLen)
 	if kubeSecret == nil {
 		return nil, errSecretGeneration
 	}
@@ -236,7 +236,7 @@ func (service *Service) generateSignedToken(data *portainer.TokenData, expiresAt
 		cl.ExpiresAt = nil
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, cl)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS384, cl)
 
 	return token.SignedString(secret)
 }

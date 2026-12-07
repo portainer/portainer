@@ -34,6 +34,7 @@ func TestGenerateSignedToken(t *testing.T) {
 		return svc.secrets[portainer.DefaultTokenScope], nil
 	})
 	require.NoError(t, err, "failed to parse generated token")
+	require.Equal(t, jwt.SigningMethodHS384, parsedToken.Method)
 
 	tokenClaims, ok := parsedToken.Claims.(*claims)
 	assert.True(t, ok, "failed to claims out of generated ticket")

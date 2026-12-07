@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/edge"
+	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -102,6 +104,10 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 	if payload.OAuthSettings != nil {
 		if payload.OAuthSettings.AuthStyle < oauth2.AuthStyleAutoDetect || payload.OAuthSettings.AuthStyle > oauth2.AuthStyleInHeader {
 			return errors.New("Invalid OAuth AuthStyle")
+		}
+
+		if payload.OAuthSettings.KubeSecretKey != nil && len(payload.OAuthSettings.KubeSecretKey) < jwt.SecretLen {
+			return errors.New("Invalid kubeconfig secret key. Must be at least " + strconv.Itoa(jwt.SecretLen) + " bytes long")
 		}
 	}
 
