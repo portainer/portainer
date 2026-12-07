@@ -8,7 +8,10 @@ import { CustomTemplate } from '../types';
 
 import { queryKeys } from './query-keys';
 import { buildUrl } from './build-url';
-import { parseCustomTemplate } from './useCustomTemplate';
+import {
+  CustomTemplateResponse,
+  parseCustomTemplate,
+} from './useCustomTemplate';
 
 type Params = {
   type?: StackType[];
@@ -35,7 +38,7 @@ export function useCustomTemplates<T = Array<CustomTemplate>>({
 
 async function getCustomTemplates({ type, edge }: Params = {}) {
   try {
-    const { data } = await axios.get<CustomTemplate[]>(buildUrl(), {
+    const { data } = await axios.get<CustomTemplateResponse[]>(buildUrl(), {
       params: {
         // deconstruct to make sure we don't pass other params
         type,

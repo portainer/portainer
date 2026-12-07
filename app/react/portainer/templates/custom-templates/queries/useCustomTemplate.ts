@@ -8,16 +8,22 @@ import { CustomTemplate } from '../types';
 import { queryKeys } from './query-keys';
 import { buildUrl } from './build-url';
 
+export type CustomTemplateResponse = Omit<CustomTemplate, 'Variables'> & {
+  Variables: CustomTemplate['Variables'] | null;
+};
+
 export async function getCustomTemplate(id: CustomTemplate['Id']) {
   try {
-    const { data } = await axios.get<CustomTemplate>(buildUrl({ id }));
+    const { data } = await axios.get<CustomTemplateResponse>(buildUrl({ id }));
     return parseCustomTemplate(data);
   } catch (e) {
     throw parseAxiosError(e, 'Unable to get custom template');
   }
 }
 
-export function parseCustomTemplate(template: CustomTemplate): CustomTemplate {
+export function parseCustomTemplate(
+  template: CustomTemplateResponse
+): CustomTemplate {
   return { ...template, Variables: template.Variables ?? [] };
 }
 
