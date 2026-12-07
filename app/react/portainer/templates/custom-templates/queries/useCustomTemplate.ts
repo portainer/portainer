@@ -11,10 +11,14 @@ import { buildUrl } from './build-url';
 export async function getCustomTemplate(id: CustomTemplate['Id']) {
   try {
     const { data } = await axios.get<CustomTemplate>(buildUrl({ id }));
-    return data;
+    return parseCustomTemplate(data);
   } catch (e) {
     throw parseAxiosError(e, 'Unable to get custom template');
   }
+}
+
+export function parseCustomTemplate(template: CustomTemplate): CustomTemplate {
+  return { ...template, Variables: template.Variables ?? [] };
 }
 
 export function useCustomTemplate(

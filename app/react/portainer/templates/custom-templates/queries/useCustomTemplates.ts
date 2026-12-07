@@ -8,6 +8,7 @@ import { CustomTemplate } from '../types';
 
 import { queryKeys } from './query-keys';
 import { buildUrl } from './build-url';
+import { parseCustomTemplate } from './useCustomTemplate';
 
 type Params = {
   type?: StackType[];
@@ -44,7 +45,7 @@ async function getCustomTemplates({ type, edge }: Params = {}) {
         indexes: null,
       },
     });
-    return data;
+    return data.map(parseCustomTemplate);
   } catch (e) {
     throw parseAxiosError(e, 'Unable to get custom templates');
   }
