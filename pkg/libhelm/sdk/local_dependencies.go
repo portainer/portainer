@@ -21,8 +21,8 @@ const (
 // HelmDependencyFileNames are the chart files that can declare dependencies
 var HelmDependencyFileNames = []string{helmChartFileName, helmRequirementsFileName}
 
-// ErrLocalDependencyOutsideRoot is returned when a relative file:// chart dependency resolves outside the root
-// directory.
+// ErrLocalDependencyOutsideRoot is returned when a file:// chart dependency, relative
+// or absolute, resolves outside the root directory.
 var ErrLocalDependencyOutsideRoot = errors.New("helm chart dependency is outside the repository")
 
 // helmChartDependencies holds the dependency repositories declared in a chart's Chart.yaml or requirements.yaml, e.g.
@@ -45,29 +45,40 @@ type helmChartDependency struct {
 	Repository string `json:"repository"`
 }
 
-// ValidateLocalDependencies returns an error wrapping ErrLocalDependencyOutsideRoot when a relative file:// dependency
-// resolves outside rootDir. Helm would otherwise load whatever exists at that path.
+// ValidateLocalDependencies returns an error wrapping ErrLocalDependencyOutsideRoot
+// when a relative or absolute file:// dependency resolves outside rootDir. Helm would
+// otherwise load whatever exists at that path.
 //
-// Absolute file:// dependencies are allowed, as they are chosen on purpose. Missing or invalid chart files are skipped:
-// Helm reports them on load.
+// Missing or invalid chart files are skipped: Helm reports them on load.
 func ValidateLocalDependencies(rootDir, chartDir string) error {
-	return validateLocalDependencies(rootDir, chartDir, map[string]struct{}{})
+	return validateLocalDependencies(rootDir, chartDir, true, map[string]struct{}{})
 }
 
-func validateLocalDependencies(rootDir, chartDir string, visited map[string]struct{}) error {
+// ValidateRemoteChartLocalDependencies is like ValidateLocalDependencies, but checks
+// only relative file:// dependencies and skips absolute ones. An absolute path can
+// only be checked on the machine that loads the chart, such as an edge device, so it
+// is checked there.
+func ValidateRemoteChartLocalDependencies(rootDir, chartDir string) error {
+	return validateLocalDependencies(rootDir, chartDir, false, map[string]struct{}{})
+}
+
+func validateLocalDependencies(rootDir, chartDir string, absolutePathsAreLocal bool, visited map[string]struct{}) error {
 	if _, ok := visited[chartDir]; ok {
 		return nil // also stops dependency cycles
 	}
 	visited[chartDir] = struct{}{}
 
 	for _, dependencyPath := range chartLocalDependencyPaths(chartDir) {
-		// not filesystem.JoinPaths, which would clamp ".." to chartDir and hide the escape checked below
-		dependencyDir := filepath.Clean(chartDir + string(filepath.Separator) + dependencyPath)
+		if !absolutePathsAreLocal && filepath.IsAbs(dependencyPath) {
+			continue
+		}
+
+		dependencyDir := resolveDependencyDir(chartDir, dependencyPath)
 		if !IsInsideDir(rootDir, dependencyDir) {
 			return fmt.Errorf("%w: file://%s", ErrLocalDependencyOutsideRoot, dependencyPath)
 		}
 
-		if err := validateLocalDependencies(rootDir, dependencyDir, visited); err != nil {
+		if err := validateLocalDependencies(rootDir, dependencyDir, absolutePathsAreLocal, visited); err != nil {
 			return err
 		}
 	}
@@ -75,6 +86,8 @@ func validateLocalDependencies(rootDir, chartDir string, visited map[string]stru
 	return nil
 }
 
+// chartLocalDependencyPaths returns the file:// dependency paths declared in the chart
+// files of chartDir
 func chartLocalDependencyPaths(chartDir string) []string {
 	var paths []string
 	for _, fileName := range HelmDependencyFileNames {
@@ -94,8 +107,8 @@ func chartLocalDependencyPaths(chartDir string) []string {
 	return paths
 }
 
-// ParseLocalDependencyPaths returns the paths of the relative file:// dependencies declared in the content of a
-// Chart.yaml or requirements.yaml. Remote and absolute file:// dependencies are left out.
+// ParseLocalDependencyPaths returns the paths of the file:// dependencies, relative or
+// absolute, declared in the content of a Chart.yaml or requirements.yaml.
 func ParseLocalDependencyPaths(content []byte) ([]string, error) {
 	var chart helmChartDependencies
 	if err := yaml.Unmarshal(content, &chart); err != nil {
@@ -104,13 +117,24 @@ func ParseLocalDependencyPaths(content []byte) ([]string, error) {
 
 	var paths []string
 	for _, dependency := range chart.Dependencies {
-		path, ok := strings.CutPrefix(dependency.Repository, helmLocalRepositoryPrefix)
-		if ok && !filepath.IsAbs(path) {
+		if path, ok := strings.CutPrefix(dependency.Repository, helmLocalRepositoryPrefix); ok {
 			paths = append(paths, path)
 		}
 	}
 
 	return paths, nil
+}
+
+// resolveDependencyDir resolves a file:// dependency path the way Helm does: an
+// absolute path as is, a relative one against chartDir
+func resolveDependencyDir(chartDir, dependencyPath string) string {
+	if filepath.IsAbs(dependencyPath) {
+		return filepath.Clean(dependencyPath)
+	}
+
+	// not filesystem.JoinPaths, which would clamp ".." to chartDir and hide the escape
+	// checked by the caller
+	return filepath.Clean(chartDir + string(filepath.Separator) + dependencyPath)
 }
 
 // IsInsideDir reports whether path is dir or anything under it. It checks for ".." plus a separator, not a bare ".."

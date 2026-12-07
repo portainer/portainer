@@ -3,6 +3,7 @@ package sdk
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/portainer/portainer/api/filesystem"
@@ -34,13 +35,11 @@ func TestValidateLocalDependencies(t *testing.T) {
 			},
 		},
 		{
-			name: "remote and absolute dependencies are allowed",
+			name: "remote dependency is allowed",
 			files: map[string]string{
 				"charts/app/Chart.yaml": `dependencies:
   - name: redis
     repository: https://charts.example.com
-  - name: library
-    repository: file:///opt/charts/library
 `,
 			},
 		},
@@ -48,6 +47,13 @@ func TestValidateLocalDependencies(t *testing.T) {
 			name: "sibling dependency inside the repository is allowed",
 			files: map[string]string{
 				"charts/app/Chart.yaml":    "dependencies:\n  - repository: file://../common\n",
+				"charts/common/Chart.yaml": "apiVersion: v2\nname: common\n",
+			},
+		},
+		{
+			name: "absolute dependency inside the repository is allowed",
+			files: map[string]string{
+				"charts/app/Chart.yaml":    "dependencies:\n  - repository: file://<repo>/charts/common\n",
 				"charts/common/Chart.yaml": "apiVersion: v2\nname: common\n",
 			},
 		},
@@ -66,14 +72,14 @@ func TestValidateLocalDependencies(t *testing.T) {
 			},
 		},
 		{
-			name: "dependency outside the repository is rejected",
+			name: "relative dependency outside the repository is rejected",
 			files: map[string]string{
 				"charts/app/Chart.yaml": "dependencies:\n  - repository: file://../../../xxx\n",
 			},
 			wantErr: ErrLocalDependencyOutsideRoot,
 		},
 		{
-			name: "dependency outside the repository in requirements.yaml is rejected",
+			name: "relative dependency outside the repository in requirements.yaml is rejected",
 			files: map[string]string{
 				"charts/app/Chart.yaml":        "apiVersion: v1\nname: app\n",
 				"charts/app/requirements.yaml": "dependencies:\n  - repository: file://../../../xxx\n",
@@ -81,7 +87,76 @@ func TestValidateLocalDependencies(t *testing.T) {
 			wantErr: ErrLocalDependencyOutsideRoot,
 		},
 		{
-			name: "dependency outside the repository in a nested dependency is rejected",
+			name: "relative dependency outside the repository in a nested dependency is rejected",
+			files: map[string]string{
+				"charts/app/Chart.yaml":    "dependencies:\n  - repository: file://../common\n",
+				"charts/common/Chart.yaml": "dependencies:\n  - repository: file://../../../xxx\n",
+			},
+			wantErr: ErrLocalDependencyOutsideRoot,
+		},
+		{
+			name: "absolute dependency outside the repository is rejected",
+			files: map[string]string{
+				"charts/app/Chart.yaml": "dependencies:\n  - repository: file:///opt/charts/library\n",
+			},
+			wantErr: ErrLocalDependencyOutsideRoot,
+		},
+		{
+			name: "absolute dependency escaping the repository with .. is rejected",
+			files: map[string]string{
+				"charts/app/Chart.yaml": "dependencies:\n  - repository: file://<repo>/../other\n",
+			},
+			wantErr: ErrLocalDependencyOutsideRoot,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rootDir := writeRepoFiles(t, tc.files)
+
+			err := ValidateLocalDependencies(rootDir, filesystem.JoinPaths(rootDir, "charts", "app"))
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestValidateRemoteChartLocalDependencies(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		files   map[string]string
+		wantErr error
+	}{
+		{
+			name: "absolute dependency outside the repository is left to the machine that loads the chart",
+			files: map[string]string{
+				"charts/app/Chart.yaml": "dependencies:\n  - repository: file:///opt/charts/library\n",
+			},
+		},
+		{
+			name: "absolute dependency in a nested dependency is left to the machine that loads the chart",
+			files: map[string]string{
+				"charts/app/Chart.yaml":    "dependencies:\n  - repository: file://../common\n",
+				"charts/common/Chart.yaml": "dependencies:\n  - repository: file:///opt/charts/library\n",
+			},
+		},
+		{
+			name: "relative dependency outside the repository is rejected",
+			files: map[string]string{
+				"charts/app/Chart.yaml": "dependencies:\n  - repository: file://../../../xxx\n",
+			},
+			wantErr: ErrLocalDependencyOutsideRoot,
+		},
+		{
+			name: "relative dependency outside the repository in a nested dependency is rejected",
 			files: map[string]string{
 				"charts/app/Chart.yaml":    "dependencies:\n  - repository: file://../common\n",
 				"charts/common/Chart.yaml": "dependencies:\n  - repository: file://../../../xxx\n",
@@ -94,15 +169,9 @@ func TestValidateLocalDependencies(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			rootDir := filesystem.JoinPaths(t.TempDir(), "repo")
-			require.NoError(t, os.MkdirAll(filesystem.JoinPaths(rootDir, "charts", "app"), 0o755))
-			for name, content := range tc.files {
-				path := filesystem.JoinPaths(rootDir, name)
-				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-				require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
-			}
+			rootDir := writeRepoFiles(t, tc.files)
 
-			err := ValidateLocalDependencies(rootDir, filesystem.JoinPaths(rootDir, "charts", "app"))
+			err := ValidateRemoteChartLocalDependencies(rootDir, filesystem.JoinPaths(rootDir, "charts", "app"))
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 				return
@@ -122,13 +191,13 @@ func TestParseLocalDependencyPaths(t *testing.T) {
 		want    []string
 	}{
 		{
-			name:    "relative file:// dependency",
-			content: "dependencies:\n  - repository: file://../common\n",
-			want:    []string{"../common"},
+			name:    "relative and absolute file:// dependencies",
+			content: "dependencies:\n  - repository: file://../common\n  - repository: file:///opt/charts/library\n",
+			want:    []string{"../common", "/opt/charts/library"},
 		},
 		{
-			name:    "remote and absolute dependencies are left out",
-			content: "dependencies:\n  - repository: https://charts.example.com\n  - repository: file:///opt/charts/library\n",
+			name:    "remote dependencies are left out",
+			content: "dependencies:\n  - repository: https://charts.example.com\n",
 		},
 		{
 			name:    "capitalised keys are matched, as in Helm",
@@ -137,8 +206,8 @@ func TestParseLocalDependencyPaths(t *testing.T) {
 		},
 		{
 			name:    "duplicate repository key keeps the last value, as in Helm",
-			content: "dependencies:\n  - repository: file://../first\n    repository: file://../last\n",
-			want:    []string{"../last"},
+			content: "dependencies:\n  - repository: file://../first\n    repository: file:///opt/last\n",
+			want:    []string{"/opt/last"},
 		},
 		{
 			name:    "duplicate dependencies key keeps the last value, as in Helm",
@@ -152,9 +221,22 @@ func TestParseLocalDependencyPaths(t *testing.T) {
 			t.Parallel()
 
 			paths, err := ParseLocalDependencyPaths([]byte(tc.content))
-
 			require.NoError(t, err)
 			require.Equal(t, tc.want, paths)
 		})
 	}
+}
+
+func writeRepoFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	rootDir := filesystem.JoinPaths(t.TempDir(), "repo")
+	require.NoError(t, os.MkdirAll(filesystem.JoinPaths(rootDir, "charts", "app"), 0o755))
+	for name, content := range files {
+		path := filesystem.JoinPaths(rootDir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(strings.ReplaceAll(content, "<repo>", rootDir)), 0o644))
+	}
+
+	return rootDir
 }
