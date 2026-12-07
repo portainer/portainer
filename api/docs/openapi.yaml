@@ -2881,6 +2881,10 @@ paths:
                 items:
                   $ref: "#/components/schemas/portainer.Registry"
                 type: array
+        "403":
+          description: Access denied to the environment or namespace
+        "404":
+          description: Environment not found
         "500":
           description: Server error
       security:

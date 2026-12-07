@@ -16138,6 +16138,14 @@ export type EndpointRegistriesListData = {
 
 export type EndpointRegistriesListErrors = {
   /**
+   * Access denied to the environment or namespace
+   */
+  403: unknown;
+  /**
+   * Environment not found
+   */
+  404: unknown;
+  /**
    * Server error
    */
   500: unknown;

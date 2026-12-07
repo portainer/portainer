@@ -54,6 +54,7 @@ type (
 		EdgeComputeOperation(http.Handler) http.Handler
 
 		AuthorizedEndpointOperation(*http.Request, *portainer.Endpoint) error
+		AuthorizedEndpointOperationTx(dataservices.DataStoreTx, *http.Request, *portainer.Endpoint) error
 		AuthorizedEdgeEndpointOperation(*http.Request, *portainer.Endpoint) error
 		CookieAuthLookup(*http.Request) (*portainer.TokenData, error)
 		JWTAuthLookup(*http.Request) (*portainer.TokenData, error)
@@ -191,6 +192,11 @@ func (bouncer *RequestBouncer) AuthenticatedAccessAllowingKubeconfig(h http.Hand
 // An error is returned when access to the environments(endpoints) is denied or if the user do not have the required
 // authorization to execute the operation.
 func (bouncer *RequestBouncer) AuthorizedEndpointOperation(r *http.Request, endpoint *portainer.Endpoint) error {
+	return bouncer.AuthorizedEndpointOperationTx(bouncer.dataStore, r, endpoint)
+}
+
+// AuthorizedEndpointOperationTx is AuthorizedEndpointOperation using the given transaction
+func (bouncer *RequestBouncer) AuthorizedEndpointOperationTx(tx dataservices.DataStoreTx, r *http.Request, endpoint *portainer.Endpoint) error {
 	tokenData, err := RetrieveTokenData(r)
 	if err != nil {
 		return err
@@ -204,12 +210,12 @@ func (bouncer *RequestBouncer) AuthorizedEndpointOperation(r *http.Request, endp
 		return nil
 	}
 
-	memberships, err := bouncer.dataStore.TeamMembership().TeamMembershipsByUserID(tokenData.ID)
+	memberships, err := tx.TeamMembership().TeamMembershipsByUserID(tokenData.ID)
 	if err != nil {
 		return err
 	}
 
-	group, err := bouncer.dataStore.EndpointGroup().Read(endpoint.GroupID)
+	group, err := tx.EndpointGroup().Read(endpoint.GroupID)
 	if err != nil {
 		return err
 	}

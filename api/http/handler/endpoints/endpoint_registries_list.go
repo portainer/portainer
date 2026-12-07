@@ -8,6 +8,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/kubernetes"
@@ -27,6 +28,8 @@ import (
 // @produce json
 // @param id path int true "Environment(Endpoint) identifier"
 // @success 200 {array} portainer.Registry "Success"
+// @failure 403 "Access denied to the environment or namespace"
+// @failure 404 "Environment not found"
 // @failure 500 "Server error"
 // @router /endpoints/{id}/registries [get]
 func (handler *Handler) endpointRegistriesList(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -60,6 +63,14 @@ func (handler *Handler) listRegistries(tx dataservices.DataStoreTx, r *http.Requ
 		return nil, httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
 	} else if err != nil {
 		return nil, httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
+	}
+
+	if err := handler.requestBouncer.AuthorizedEndpointOperationTx(tx, r, endpoint); err != nil {
+		if errors.Is(err, httperrors.ErrEndpointAccessDenied) {
+			return nil, httperror.Forbidden("User is not authorized to access the environment", err)
+		}
+
+		return nil, httperror.InternalServerError("Unable to verify access to the environment", err)
 	}
 
 	isAdmin := securityContext.IsAdmin
@@ -110,7 +121,12 @@ func (handler *Handler) filterKubernetesEndpointRegistries(tx dataservices.DataS
 		return registries, nil
 	}
 
-	return handler.filterKubernetesRegistriesByUserRole(tx, r, registries, endpoint, user)
+	userNamespaces, err := handler.userNamespaces(tx, endpoint, user)
+	if err != nil {
+		return nil, httperror.InternalServerError("unable to retrieve user namespaces", err)
+	}
+
+	return filterRegistriesByNamespaces(registries, endpoint.ID, userNamespaces), nil
 }
 
 func (handler *Handler) isNamespaceAuthorized(endpoint *portainer.Endpoint, namespace string, userId portainer.UserID, memberships []portainer.TeamMembership, isAdmin bool) (bool, error) {
@@ -159,23 +175,6 @@ func registryAccessPoliciesContainsNamespace(registryAccess portainer.RegistryAc
 		}
 	}
 	return false
-}
-
-func (handler *Handler) filterKubernetesRegistriesByUserRole(tx dataservices.DataStoreTx, r *http.Request, registries []portainer.Registry, endpoint *portainer.Endpoint, user *portainer.User) ([]portainer.Registry, *httperror.HandlerError) {
-	err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint)
-	if errors.Is(err, security.ErrAuthorizationRequired) {
-		return nil, httperror.Forbidden("User is not authorized", err)
-	}
-	if err != nil {
-		return nil, httperror.InternalServerError("Unable to retrieve info from request context", err)
-	}
-
-	userNamespaces, err := handler.userNamespaces(tx, endpoint, user)
-	if err != nil {
-		return nil, httperror.InternalServerError("unable to retrieve user namespaces", err)
-	}
-
-	return filterRegistriesByNamespaces(registries, endpoint.ID, userNamespaces), nil
 }
 
 func (handler *Handler) userNamespaces(tx dataservices.DataStoreTx, endpoint *portainer.Endpoint, user *portainer.User) ([]string, error) {

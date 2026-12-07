@@ -46,6 +46,10 @@ func (testRequestBouncer) AuthorizedEndpointOperation(r *http.Request, endpoint 
 	return nil
 }
 
+func (testRequestBouncer) AuthorizedEndpointOperationTx(tx dataservices.DataStoreTx, r *http.Request, endpoint *portainer.Endpoint) error {
+	return nil
+}
+
 func (testRequestBouncer) AuthorizedEdgeEndpointOperation(r *http.Request, endpoint *portainer.Endpoint) error {
 	return nil
 }

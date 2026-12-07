@@ -34,6 +34,9 @@ func (denyingBouncer) AuthenticatedAccessAllowingKubeconfig(h http.Handler) http
 func (denyingBouncer) AuthorizedEndpointOperation(_ *http.Request, _ *portainer.Endpoint) error {
 	return security.ErrAuthorizationRequired
 }
+func (denyingBouncer) AuthorizedEndpointOperationTx(_ dataservices.DataStoreTx, _ *http.Request, _ *portainer.Endpoint) error {
+	return security.ErrAuthorizationRequired
+}
 func (denyingBouncer) AuthorizedEdgeEndpointOperation(_ *http.Request, _ *portainer.Endpoint) error {
 	return nil
 }
