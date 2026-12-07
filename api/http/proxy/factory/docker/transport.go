@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,6 +132,14 @@ var adminOnlyRoutes = []route{
 	{http.MethodDelete, regexp.MustCompile(`^/plugins/.+$`)},
 }
 
+var agentWebsocketPrefixes = []string{"/websocket", "/v1/websocket", "/v2/websocket"}
+
+func isAgentWebsocketRoute(unversionedPath string) bool {
+	return slices.ContainsFunc(agentWebsocketPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(unversionedPath, prefix)
+	})
+}
+
 func isAdminOnlyRoute(method string, path string) bool {
 	return slicesx.Some(adminOnlyRoutes, func(r route) bool {
 		return method == r.method && r.pattern.MatchString(path)
@@ -164,6 +173,10 @@ func (transport *Transport) proxyDockerRequest(request *http.Request, fipsMode b
 
 		request.Header.Set(portainer.PortainerAgentPublicKeyHeader, transport.signatureService.EncodedPublicKey())
 		request.Header.Set(portainer.PortainerAgentSignatureHeader, signature)
+	}
+
+	if isAgentWebsocketRoute(unversionedPath) {
+		return transport.administratorOperation(request)
 	}
 
 	// from    : /containers/{id}/json

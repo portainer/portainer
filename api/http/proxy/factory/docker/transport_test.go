@@ -1093,6 +1093,56 @@ func TestTransport_ProxyDockerRequest_rejectsEncodedSeparator(t *testing.T) {
 	require.NoError(t, r.Body.Close())
 }
 
+func TestTransport_proxyDockerRequest_agentWebsocketIsAdminOnly(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	transport := &Transport{
+		endpoint:             &portainer.Endpoint{URL: srv.URL, Type: portainer.AgentOnDockerEnvironment},
+		signatureService:     sigtest.NewSignatureService(t),
+		reverseTunnelService: &noopReverseTunnelService{},
+		HTTPTransport:        &http.Transport{},
+	}
+
+	admin := portainer.TokenData{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+	std := portainer.TokenData{ID: 2, Username: "std", Role: portainer.StandardUserRole}
+
+	f := func(token portainer.TokenData, path string, expectedStatus int) {
+		t.Helper()
+
+		req := httptest.NewRequest(http.MethodGet, srv.URL+path, nil)
+		req.RequestURI = ""
+		req = req.WithContext(security.StoreTokenData(req, &token))
+
+		resp, err := transport.proxyDockerRequest(req, false)
+		require.NoError(t, err)
+		require.Equal(t, expectedStatus, resp.StatusCode, path)
+		require.NoError(t, resp.Body.Close())
+	}
+
+	// standard users cannot reach the agent websocket routes under any prefix
+	f(std, "/websocket/attach?id=abc", http.StatusForbidden)
+	f(std, "/websocket/exec?id=abc", http.StatusForbidden)
+	f(std, "/websocket/pod", http.StatusForbidden)
+	f(std, "/v1/websocket/attach?id=abc", http.StatusForbidden)
+	f(std, "/v2/websocket/exec?id=abc", http.StatusForbidden)
+	f(std, "/v1.41/websocket/attach?id=abc", http.StatusForbidden)
+	f(std, "/containers/../websocket/attach?id=abc", http.StatusForbidden)
+
+	// administrators keep access
+	f(admin, "/websocket/attach?id=abc", http.StatusOK)
+	f(admin, "/v1/websocket/exec?id=abc", http.StatusOK)
+	f(admin, "/v2/websocket/attach?id=abc", http.StatusOK)
+
+	// other agent routes are not affected
+	f(std, "/v2/agents", http.StatusOK)
+	f(std, "/ping", http.StatusOK)
+}
+
 func TestTransport_proxyBuildRequest_NetworkMode(t *testing.T) {
 	t.Parallel()
 
