@@ -27,7 +27,7 @@ func GenerateCertsForHost(hostname, ip, certPath, keyPath string, expiry time.Ti
 		SerialNumber:          serialNumber,
 		NotAfter:              expiry,
 		NotBefore:             time.Now(),
-		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
@@ -40,7 +40,7 @@ func GenerateCertsForHost(hostname, ip, certPath, keyPath string, expiry time.Ti
 	template.DNSNames = append(template.DNSNames, hostname)
 	template.IPAddresses = append(template.IPAddresses, parsedIP)
 
-	keyPair, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	keyPair, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return err
 	}
