@@ -104,7 +104,8 @@ var prefixProxyFuncMap = map[string]func(*Transport, *http.Request, string) (*ht
 	"containers": (*Transport).proxyContainerRequest,
 	"exec":       (*Transport).proxyExecRequest,
 	"images":     (*Transport).proxyImageRequest,
-	"key":        (*Transport).proxyAgentAdministratorRequest,
+	"key":        (*Transport).proxyAdministratorRequest,
+	"libpod":     (*Transport).proxyAdministratorRequest,
 	"networks":   (*Transport).proxyNetworkRequest,
 	"nodes":      (*Transport).proxyNodeRequest,
 	"secrets":    (*Transport).proxySecretRequest,
@@ -210,7 +211,25 @@ func (transport *Transport) executeDockerRequest(request *http.Request) (*http.R
 	return response, err
 }
 
+// The agent serves these routes itself, matching each as a plain prefix of the
+// path. It passes any other path under /v1 or /v2 to the engine unchanged, and
+// Podman reads v1 and v2 as API versions, so the rest is the engine's own API.
+var (
+	agentV1Routes = []string{"/v1/agents", "/v1/browse", "/v1/host", "/v1/websocket"}
+	agentV2Routes = []string{"/v2/agents", "/v2/browse", "/v2/dockerhub", "/v2/host", "/v2/kubernetes", "/v2/ping", "/v2/websocket"}
+)
+
+func hasAnyPrefix(requestPath string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(prefix string) bool {
+		return strings.HasPrefix(requestPath, prefix)
+	})
+}
+
 func (transport *Transport) proxyAgentRequest(r *http.Request, unversionedPath string) (*http.Response, error) {
+	if !hasAnyPrefix(unversionedPath, agentV2Routes) {
+		return transport.administratorOperation(r)
+	}
+
 	requestPath := strings.TrimPrefix(unversionedPath, "/v2")
 
 	switch {
@@ -255,12 +274,16 @@ func (transport *Transport) proxyAgentRequest(r *http.Request, unversionedPath s
 	return transport.executeDockerRequest(r)
 }
 
-func (transport *Transport) proxyAgentAdministratorRequest(r *http.Request, _ string) (*http.Response, error) {
+func (transport *Transport) proxyAdministratorRequest(r *http.Request, _ string) (*http.Response, error) {
 	return transport.administratorOperation(r)
 }
 
 // The agent's v1 API takes the volume from the path: /v1/browse/{volumeID}/{action}.
 func (transport *Transport) proxyAgentV1Request(r *http.Request, unversionedPath string) (*http.Response, error) {
+	if !hasAnyPrefix(unversionedPath, agentV1Routes) {
+		return transport.administratorOperation(r)
+	}
+
 	browsePath, isBrowse := strings.CutPrefix(unversionedPath, "/v1/browse")
 	if !isBrowse {
 		return transport.executeDockerRequest(r)

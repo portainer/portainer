@@ -45,12 +45,32 @@ func TestTrimDockerVersion(t *testing.T) {
 		{
 			name:         "patch version and word in version",
 			urlPath:      "/v1.47.0-beta/containers/1/json",
-			expectedPath: "/v1.47.0-beta/containers/1/json",
+			expectedPath: "/containers/1/json",
 		},
 		{
 			name:         "minor version and word in version",
 			urlPath:      "/v1.47-beta/containers/1/json",
-			expectedPath: "/v1.47-beta/containers/1/json",
+			expectedPath: "/containers/1/json",
+		},
+		{
+			name:         "Podman version with letters",
+			urlPath:      "/v1a/libpod/containers/create",
+			expectedPath: "/libpod/containers/create",
+		},
+		{
+			name:         "Podman version with a dash",
+			urlPath:      "/v5-dev/libpod/containers/create",
+			expectedPath: "/libpod/containers/create",
+		},
+		{
+			name:         "Podman version with letters after the minor version",
+			urlPath:      "/v1.40a/containers/create",
+			expectedPath: "/containers/create",
+		},
+		{
+			name:         "version must start with a digit or dot",
+			urlPath:      "/va/containers/create",
+			expectedPath: "/va/containers/create",
 		},
 
 		// agent proxy requests

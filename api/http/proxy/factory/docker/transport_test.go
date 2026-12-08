@@ -1613,3 +1613,82 @@ func TestTransport_proxyDockerRequest_AgentRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestTransport_proxyDockerRequest_PodmanNativeAPIIsAdminOnly(t *testing.T) {
+	t.Parallel()
+
+	admin := portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+	standard := portainer.User{ID: 2, Username: "standard", Role: portainer.StandardUserRole}
+	endpoint := &portainer.Endpoint{
+		ID:                 1,
+		Type:               portainer.DockerEnvironment,
+		ContainerEngine:    portainer.ContainerEnginePodman,
+		UserAccessPolicies: portainer.UserAccessPolicies{standard.ID: portainer.AccessPolicy{RoleID: 1}},
+	}
+
+	_, ds := datastore.MustNewTestStore(t, true, false)
+	require.NoError(t, ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		require.NoError(t, tx.User().Create(&admin))
+		require.NoError(t, tx.User().Create(&standard))
+
+		return tx.Endpoint().Create(endpoint)
+	}))
+
+	tests := []struct {
+		name          string
+		user          portainer.User
+		method        string
+		path          string
+		wantForwarded bool
+	}{
+		{name: "standard user cannot create a container", user: standard, method: http.MethodPost, path: "/v5.0.0/libpod/containers/create"},
+		{name: "standard user cannot start a container", user: standard, method: http.MethodPost, path: "/v5.0.0/libpod/containers/abc/start"},
+		{name: "standard user cannot list containers", user: standard, method: http.MethodGet, path: "/v5.0.0/libpod/containers/json"},
+		{name: "standard user cannot reach the unversioned API", user: standard, method: http.MethodPost, path: "/libpod/containers/create"},
+		{name: "standard user cannot reach the API through the agent v1 prefix", user: standard, method: http.MethodPost, path: "/v1/libpod/containers/create"},
+		{name: "standard user cannot reach the API through the agent v2 prefix", user: standard, method: http.MethodPost, path: "/v2/libpod/containers/create"},
+		{name: "standard user cannot create a privileged container through the Docker-compatible API under the agent v1 prefix", user: standard, method: http.MethodPost, path: "/v1/containers/create"},
+		{name: "admin creates a container", user: admin, method: http.MethodPost, path: "/v5.0.0/libpod/containers/create", wantForwarded: true},
+		{name: "standard user cannot reach the API by climbing out of an agent route", user: standard, method: http.MethodPost, path: "/v2/agents/../libpod/containers/create"},
+		{name: "standard user cannot reach the API under a version with letters", user: standard, method: http.MethodPost, path: "/v1a/libpod/containers/create"},
+		{name: "standard user cannot reach the API under a version with a dash", user: standard, method: http.MethodPost, path: "/v5-dev/libpod/containers/create"},
+		{name: "admin creates a container through the agent v1 prefix", user: admin, method: http.MethodPost, path: "/v1/libpod/containers/create", wantForwarded: true},
+		{name: "standard user still reaches the Docker-compatible API", user: standard, method: http.MethodGet, path: "/v5.0.0/info", wantForwarded: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var forwarded atomic.Bool
+			podman := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded.Store(true)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer podman.Close()
+
+			transport := &Transport{
+				endpoint:         endpoint,
+				dataStore:        ds,
+				signatureService: sigtest.NewSignatureService(t),
+				HTTPTransport:    &http.Transport{},
+			}
+
+			request := httptest.NewRequest(test.method, podman.URL+test.path, nil)
+			request = request.WithContext(security.StoreTokenData(request, &portainer.TokenData{
+				ID:       test.user.ID,
+				Username: test.user.Username,
+				Role:     test.user.Role,
+			}))
+
+			resp, err := transport.proxyDockerRequest(request, false)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			require.Equal(t, test.wantForwarded, forwarded.Load())
+			if !test.wantForwarded {
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			}
+		})
+	}
+}

@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-var dockerAPIVersionRe = regexp.MustCompile(`^/v[0-9.]+(/|$)`)
+// Docker accepts /v{version:[0-9.]+}/ and Podman accepts
+// /v{version:[0-9][0-9A-Za-z.-]*}/, so a segment either engine serves as a
+// version must be trimmed before the path is matched against checked routes.
+var dockerAPIVersionRe = regexp.MustCompile(`^/v[0-9.][0-9A-Za-z.-]*(/|$)`)
 
 // ContainsEncodedSeparator reports whether an escaped URL path contains a
 // percent-encoded path separator (%2f or %5c). Docker API paths never need
