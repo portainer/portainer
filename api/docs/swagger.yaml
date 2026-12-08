@@ -3567,6 +3567,11 @@ definitions:
         type: integer
       Type:
         $ref: '#/definitions/portainer.EdgeStackStatusType'
+      UpdaterPhase:
+        allOf:
+        - $ref: '#/definitions/portainer.UpdaterPhase'
+        description: UpdaterPhase is the step the updater reported, only set for agent
+          update edge stacks
       Version:
         type: integer
     type: object
@@ -5290,6 +5295,20 @@ definitions:
         example: true
         type: boolean
     type: object
+  portainer.UpdaterPhase:
+    enum:
+    - started
+    - pulling
+    - succeeded
+    - failed
+    - already_in_progress
+    type: string
+    x-enum-varnames:
+    - UpdaterPhaseStarted
+    - UpdaterPhasePulling
+    - UpdaterPhaseSucceeded
+    - UpdaterPhaseFailed
+    - UpdaterPhaseAlreadyInProgress
   portainer.User:
     properties:
       Id:

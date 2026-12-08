@@ -443,10 +443,15 @@ type (
 		// EE only feature
 		RollbackTo *int `json:"RollbackTo,omitempty"`
 		Version    int  `json:"Version,omitempty"`
+		// UpdaterPhase is the step the updater reported, only set for agent update edge stacks
+		UpdaterPhase UpdaterPhase `json:"UpdaterPhase,omitempty"`
 	}
 
 	// EdgeStackStatusType represents an edge stack status type
 	EdgeStackStatusType int
+
+	// UpdaterPhase is a step of an agent update, as reported by the updater
+	UpdaterPhase string
 
 	// Environment(Endpoint) represents a Docker environment(endpoint) with all the info required
 	// to connect to it
@@ -2284,6 +2289,19 @@ const (
 	EdgeStackDeploymentCompose EdgeStackDeploymentType = iota
 	// EdgeStackDeploymentKubernetes represent an edge stack deployed using a kubernetes manifest file
 	EdgeStackDeploymentKubernetes
+)
+
+const (
+	// UpdaterPhaseStarted means the updater has started
+	UpdaterPhaseStarted UpdaterPhase = "started"
+	// UpdaterPhasePulling means the updater is pulling the new agent image
+	UpdaterPhasePulling UpdaterPhase = "pulling"
+	// UpdaterPhaseSucceeded means the updater has replaced the agent
+	UpdaterPhaseSucceeded UpdaterPhase = "succeeded"
+	// UpdaterPhaseFailed means the updater has failed, with the reason in the status error
+	UpdaterPhaseFailed UpdaterPhase = "failed"
+	// UpdaterPhaseAlreadyInProgress means another updater is already running the same update
+	UpdaterPhaseAlreadyInProgress UpdaterPhase = "already_in_progress"
 )
 
 const (
