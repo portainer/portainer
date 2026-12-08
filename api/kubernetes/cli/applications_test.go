@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
@@ -520,4 +521,72 @@ func TestGetApplications(t *testing.T) {
 			assert.Equal(t, "node-deploy", apps[0].Name)
 		}
 	})
+}
+
+func TestGetApplications_DeploymentWithPodsFromAnEarlierRollout(t *testing.T) {
+	t.Parallel()
+
+	const namespace = "default"
+	// Pods list by name, so the old ReplicaSet's pod comes first.
+	stale := createTestPod("web-7456c4bf99-b7cp7", namespace, "ReplicaSet", "web-7456c4bf99", false)
+	stale.Status.Phase = corev1.PodSucceeded
+	stale.Spec.Containers[0].Resources.Requests = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")}
+	live := createTestPod("web-7fc5b4fb8-599vv", namespace, "ReplicaSet", "web-7fc5b4fb8", true)
+	live.Spec.Containers[0].Resources.Requests = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
+
+	fakeClient := fake.NewSimpleClientset(
+		createTestDeployment("web", namespace, 1),
+		createTestReplicaSet("web-7456c4bf99", namespace, "web"),
+		createTestReplicaSet("web-7fc5b4fb8", namespace, "web"),
+		stale,
+		live,
+	)
+	kubeClient := &KubeClient{cli: fakeClient, instanceID: "test-instance", isKubeAdmin: true}
+
+	apps, err := kubeClient.GetApplications(namespace, "")
+	require.NoError(t, err)
+
+	require.Len(t, apps, 1)
+	assert.Equal(t, "web", apps[0].Name)
+	assert.Equal(t, "deploy-web", apps[0].ID)
+	assert.InDelta(t, 0.5, apps[0].Resource.CPURequest, 0.001)
+}
+
+func TestGetApplications_ScaledToZeroDeploymentWithAFailedPod(t *testing.T) {
+	t.Parallel()
+
+	const namespace = "default"
+
+	for _, tc := range []struct {
+		name    string
+		isAdmin bool
+	}{
+		{name: "admin", isAdmin: true},
+		{name: "non-admin", isAdmin: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			failed := createTestPod("web-old-abcde", namespace, "ReplicaSet", "web-old", false)
+			failed.Status.Phase = corev1.PodFailed
+
+			fakeClient := fake.NewSimpleClientset(
+				createTestDeployment("web", namespace, 0),
+				createTestReplicaSet("web-old", namespace, "web"),
+				failed,
+			)
+			kubeClient := &KubeClient{
+				cli:                fakeClient,
+				instanceID:         "test-instance",
+				isKubeAdmin:        tc.isAdmin,
+				nonAdminNamespaces: []string{namespace},
+			}
+
+			apps, err := kubeClient.GetApplications(namespace, "")
+			require.NoError(t, err)
+
+			require.Len(t, apps, 1)
+			assert.Equal(t, "deploy-web", apps[0].ID)
+		})
+	}
 }

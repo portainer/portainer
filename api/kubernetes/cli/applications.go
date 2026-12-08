@@ -64,7 +64,7 @@ func (kcl *KubeClient) fetchApplications(namespace, nodeName string) ([]models.K
 		return nil, err
 	}
 
-	return append(applications, unhealthyApplications...), nil
+	return appendMissingByID(applications, unhealthyApplications), nil
 }
 
 // fetchApplicationsForNonAdmin fetches the applications in the namespaces the user has access to.
@@ -103,7 +103,7 @@ func (kcl *KubeClient) fetchApplicationsForNonAdmin(namespace, nodeName string) 
 			return nil, err
 		}
 
-		applications = append(applications, unhealthyApplications...)
+		applications = appendMissingByID(applications, unhealthyApplications)
 	}
 
 	nonAdminNamespaceSet := kcl.buildNonAdminNamespacesMap()
@@ -121,8 +121,9 @@ func (kcl *KubeClient) fetchApplicationsForNonAdmin(namespace, nodeName string) 
 func (kcl *KubeClient) convertPodsToApplications(portainerApplicationResources PortainerApplicationResources) ([]models.K8sApplication, error) {
 	applications := []models.K8sApplication{}
 	processedOwners := make(map[string]struct{})
+	processedApplications := make(map[string]struct{})
 
-	for _, pod := range portainerApplicationResources.Pods {
+	for _, pod := range liveFirst(portainerApplicationResources.Pods) {
 		if len(pod.OwnerReferences) > 0 {
 			ownerUID := string(pod.OwnerReferences[0].UID)
 			if _, exists := processedOwners[ownerUID]; exists {
@@ -136,12 +137,39 @@ func (kcl *KubeClient) convertPodsToApplications(portainerApplicationResources P
 			return nil, err
 		}
 
-		if application != nil {
-			applications = append(applications, *application)
+		if application == nil {
+			continue
 		}
+
+		// A Deployment's pods are owned by its ReplicaSets, so pods left over from an
+		// earlier rollout reach the same Deployment through a different owner.
+		if application.ID != "" {
+			if _, exists := processedApplications[application.ID]; exists {
+				continue
+			}
+			processedApplications[application.ID] = struct{}{}
+		}
+
+		applications = append(applications, *application)
 	}
 
 	return applications, nil
+}
+
+// liveFirst orders pods that are still running or pending ahead of finished ones,
+// so a workload's row is built from its current pods, not one left by an earlier rollout.
+func liveFirst(pods []corev1.Pod) []corev1.Pod {
+	ordered := make([]corev1.Pod, 0, len(pods))
+	var finished []corev1.Pod
+	for _, pod := range pods {
+		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			finished = append(finished, pod)
+			continue
+		}
+		ordered = append(ordered, pod)
+	}
+
+	return append(ordered, finished...)
 }
 
 // GetClusterApplicationsResource returns the total resource requests and limits for all applications in a namespace
@@ -548,6 +576,22 @@ func fetchUnhealthyApplications(resources PortainerApplicationResources) ([]mode
 	}
 
 	return unhealthyApplications, nil
+}
+
+// appendMissingByID appends the candidates whose ID isn't already in applications.
+func appendMissingByID(applications, candidates []models.K8sApplication) []models.K8sApplication {
+	listed := make(map[string]struct{}, len(applications))
+	for _, application := range applications {
+		listed[application.ID] = struct{}{}
+	}
+
+	for _, candidate := range candidates {
+		if _, exists := listed[candidate.ID]; !exists {
+			applications = append(applications, candidate)
+		}
+	}
+
+	return applications
 }
 
 // addRelatedResourcesToApplication adds Services and HPA information to the application
