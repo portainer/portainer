@@ -193,7 +193,7 @@ func initJWTService(userSessionTimeout string, dataStore dataservices.DataStore)
 }
 
 func initDigitalSignatureService() portainer.DigitalSignatureService {
-	return crypto.NewECDSAService(os.Getenv("AGENT_SECRET"))
+	return crypto.NewAgentSignatureService(os.Getenv("AGENT_SECRET"))
 }
 
 func initSSLService(addr, certPath, keyPath string, fileService portainer.FileService, dataStore dataservices.DataStore, shutdownTrigger context.CancelFunc) (*ssl.Service, error) {

@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"github.com/portainer/portainer/pkg/agentsign"
+	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libcrypto"
+
+	"github.com/rs/zerolog/log"
 )
 
 const (
@@ -39,6 +42,23 @@ func NewECDSAService(secret string) *ECDSAService {
 	return &ECDSAService{
 		secret: secret,
 	}
+}
+
+// NewAgentSignatureService returns the ECDSAService Portainer signs agent
+// requests with. It logs a warning when agentSecret is empty, because agents
+// without a shared secret trust the first key that signs a request after they
+// restart. FIPS mode turns agent signature verification off, so the warning is
+// skipped there.
+func NewAgentSignatureService(agentSecret string) *ECDSAService {
+	return newAgentSignatureService(agentSecret, fips.FIPSMode())
+}
+
+func newAgentSignatureService(agentSecret string, fipsMode bool) *ECDSAService {
+	if agentSecret == "" && !fipsMode {
+		log.Warn().Msg("AGENT_SECRET is not set. Agents are not protected by a shared secret, set AGENT_SECRET on Portainer and on every agent")
+	}
+
+	return NewECDSAService(agentSecret)
 }
 
 // EncodedPublicKey returns the encoded version of the public that can be used
