@@ -14,6 +14,7 @@ import (
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/compose/v2/pkg/api"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
 )
@@ -94,6 +95,11 @@ func getContainerLogsTail(ctx context.Context, service service) (string, error) 
 	var combinedOutput bytes.Buffer
 
 	if err := libstack.WithCli(ctx, libstack.DockerCliOptions{}, func(ctx context.Context, cli *command.DockerCli) error {
+		inspect, err := cli.Client().ContainerInspect(ctx, service.Name)
+		if err != nil {
+			return errors.Wrap(err, "unable to inspect container")
+		}
+
 		out, err := cli.Client().ContainerLogs(ctx, service.Name, container.LogsOptions{
 			ShowStdout: true,
 			ShowStderr: true,
@@ -106,17 +112,25 @@ func getContainerLogsTail(ctx context.Context, service service) (string, error) 
 		}
 		defer logs.CloseAndLogErr(out)
 
-		_, err = io.Copy(&combinedOutput, out)
-		if err != nil {
-			return errors.Wrap(err, "unable to read container logs")
-		}
-
-		return nil
+		return copyLogs(&combinedOutput, out, inspect.Config != nil && inspect.Config.Tty)
 	}); err != nil {
 		return "", errors.Wrap(err, "unable to get logs from container")
 	}
 
 	return combinedOutput.String(), nil
+}
+
+// copyLogs writes container logs as text. Logs of a container without a TTY come multiplexed, with a frame header
+// before each chunk, so they are split back into plain output.
+func copyLogs(dst io.Writer, src io.Reader, tty bool) error {
+	var err error
+	if tty {
+		_, err = io.Copy(dst, src)
+	} else {
+		_, err = stdcopy.StdCopy(dst, dst, src)
+	}
+
+	return errors.Wrap(err, "unable to read container logs")
 }
 
 func aggregateStatuses(ctx context.Context, services []service) (libstack.Status, string) {
