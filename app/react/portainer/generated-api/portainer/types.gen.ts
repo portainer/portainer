@@ -13875,9 +13875,9 @@ export type DockerContainerGpusInspectData = {
      */
     environmentId: number;
     /**
-     * Container identifier
+     * Container identifier (full ID, short ID or name)
      */
-    containerId: number;
+    containerId: string;
   };
   query?: never;
   url: '/docker/{environmentId}/containers/{containerId}/gpus';
@@ -13888,6 +13888,10 @@ export type DockerContainerGpusInspectErrors = {
    * Bad request
    */
   400: unknown;
+  /**
+   * Permission denied to access the container
+   */
+  403: unknown;
   /**
    * Environment or container not found
    */

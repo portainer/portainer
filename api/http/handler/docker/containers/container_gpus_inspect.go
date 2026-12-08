@@ -21,20 +21,22 @@ type containerGpusResponse struct {
 // @id dockerContainerGpusInspect
 // @summary Fetch container gpus data
 // @description
-// @description **Access policy**:
+// @description **Access policy**: authenticated user with access to the environment and to the container through its resource control
 // @tags docker
+// @security ApiKeyAuth
 // @security jwt
 // @accept json
 // @produce json
 // @param environmentId path int true "Environment identifier"
-// @param containerId path int true "Container identifier"
+// @param containerId path string true "Container identifier (full ID, short ID or name)"
 // @success 200 {object} containerGpusResponse "Success"
-// @failure 404 "Environment or container not found"
 // @failure 400 "Bad request"
+// @failure 403 "Permission denied to access the container"
+// @failure 404 "Environment or container not found"
 // @failure 500 "Internal server error"
 // @router /docker/{environmentId}/containers/{containerId}/gpus [get]
 func (handler *Handler) containerGpusInspect(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
-	containerId, err := request.RetrieveRouteVariableValue(r, "containerId")
+	containerRef, err := request.RetrieveRouteVariableValue(r, "containerId")
 	if err != nil {
 		return httperror.BadRequest("Invalid container identifier route variable", err)
 	}
@@ -46,18 +48,13 @@ func (handler *Handler) containerGpusInspect(w http.ResponseWriter, r *http.Requ
 
 	agentTargetHeader := r.Header.Get(portainer.PortainerAgentTargetHeader)
 
-	cli, err := handler.dockerClientFactory.CreateClient(endpoint, agentTargetHeader, nil)
-	if err != nil {
-		return httperror.InternalServerError("Unable to connect to the Docker daemon", err)
-	}
-
-	container, err := cli.ContainerInspect(r.Context(), containerId)
-	if err != nil {
-		return httperror.NotFound("Unable to find the container", err)
+	container, accessErr := handler.inspectAuthorizedContainer(r, endpoint, containerRef, agentTargetHeader, "Permission denied to access the container")
+	if accessErr != nil {
+		return accessErr
 	}
 
 	if container.HostConfig == nil {
-		return httperror.NotFound("Unable to find the container host config", err)
+		return httperror.NotFound("Unable to find the container host config", nil)
 	}
 
 	gpuOptionsIndex := slices.IndexFunc(container.HostConfig.DeviceRequests, func(opt containertypes.DeviceRequest) bool {

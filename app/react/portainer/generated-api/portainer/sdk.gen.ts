@@ -2023,7 +2023,7 @@ export const customTemplateCreateString = <ThrowOnError extends boolean = true>(
 /**
  * Fetch container gpus data
  *
- * **Access policy**:
+ * **Access policy**: authenticated user with access to the environment and to the container through its resource control
  */
 export const dockerContainerGpusInspect = <ThrowOnError extends boolean = true>(
   options: Options<DockerContainerGpusInspectData, ThrowOnError>
@@ -2048,7 +2048,10 @@ export const dockerContainerGpusInspect = <ThrowOnError extends boolean = true>(
     responseType: 'json',
     responseValidator: async (data) =>
       await zDockerContainerGpusInspectResponse.parseAsync(data),
-    security: [{ name: 'Authorization', type: 'apiKey' }],
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
     url: '/docker/{environmentId}/containers/{containerId}/gpus',
     ...options,
   });

@@ -15422,7 +15422,8 @@ paths:
     get:
       consumes:
       - application/json
-      description: '**Access policy**:'
+      description: '**Access policy**: authenticated user with access to the environment
+        and to the container through its resource control'
       operationId: dockerContainerGpusInspect
       parameters:
       - description: Environment identifier
@@ -15430,11 +15431,11 @@ paths:
         name: environmentId
         required: true
         type: integer
-      - description: Container identifier
+      - description: Container identifier (full ID, short ID or name)
         in: path
         name: containerId
         required: true
-        type: integer
+        type: string
       produces:
       - application/json
       responses:
@@ -15444,11 +15445,14 @@ paths:
             $ref: '#/definitions/containers.containerGpusResponse'
         "400":
           description: Bad request
+        "403":
+          description: Permission denied to access the container
         "404":
           description: Environment or container not found
         "500":
           description: Internal server error
       security:
+      - ApiKeyAuth: []
       - jwt: []
       summary: Fetch container gpus data
       tags:

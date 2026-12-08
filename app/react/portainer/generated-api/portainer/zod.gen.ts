@@ -4673,7 +4673,7 @@ export const zCustomTemplateCreateStringResponse = zPortainerCustomTemplate;
 
 export const zDockerContainerGpusInspectPath = z.object({
   environmentId: z.int(),
-  containerId: z.int(),
+  containerId: z.string(),
 });
 
 /**
