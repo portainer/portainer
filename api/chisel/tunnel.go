@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -77,6 +76,7 @@ func (s *Service) Open(endpoint *portainer.Endpoint) error {
 	tun.Credentials = credentials
 
 	s.activeTunnels[endpoint.ID] = tun
+	s.chiselUsers[endpoint.ID] = username
 
 	return nil
 }
@@ -87,19 +87,20 @@ func (s *Service) Open(endpoint *portainer.Endpoint) error {
 func (s *Service) close(endpointID portainer.EndpointID) {
 	s.mu.Lock()
 
-	tun, ok := s.activeTunnels[endpointID]
-	if !ok {
+	if _, ok := s.activeTunnels[endpointID]; !ok {
 		s.mu.Unlock()
 		return
 	}
 
+	user := s.chiselUsers[endpointID]
+
 	delete(s.activeTunnels, endpointID)
+	delete(s.chiselUsers, endpointID)
 	cache.Del(endpointID)
 
 	s.mu.Unlock()
 
 	if s.chiselServer != nil {
-		user, _, _ := strings.Cut(tun.Credentials, ":")
 		s.chiselServer.DeleteUser(user)
 	}
 

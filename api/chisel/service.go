@@ -32,6 +32,7 @@ type Service struct {
 	serverFingerprint      string
 	serverPort             string
 	activeTunnels          map[portainer.EndpointID]*portainer.TunnelDetails
+	chiselUsers            map[portainer.EndpointID]string
 	edgeJobs               map[portainer.EndpointID][]portainer.EdgeJob
 	dataStore              dataservices.DataStore
 	snapshotService        portainer.SnapshotService
@@ -56,6 +57,7 @@ func NewService(dataStore dataservices.DataStore, shutdownCtx context.Context, f
 
 	return &Service{
 		activeTunnels:          make(map[portainer.EndpointID]*portainer.TunnelDetails),
+		chiselUsers:            make(map[portainer.EndpointID]string),
 		edgeJobs:               make(map[portainer.EndpointID][]portainer.EdgeJob),
 		dataStore:              dataStore,
 		shutdownCtx:            shutdownCtx,
