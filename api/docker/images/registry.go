@@ -98,7 +98,7 @@ func (c *RegistryClient) EncodedCertainRegistryAuth(registry *portainer.Registry
 // findBestMatchRegistry finds out the best match registry for repository @Meng
 // matching precedence:
 // 1. both domain name and username matched (for dockerhub only)
-// 2. only URL matched
+// 2. GitHub registry whose organisation matches the image, then other URL matched registries
 // 3. pick up the first dockerhub registry
 func findBestMatchRegistry(repository string, registries []portainer.Registry) (*portainer.Registry, error) {
 	cachedRegistry, err := cachedRegistry(repository)
@@ -106,11 +106,17 @@ func findBestMatchRegistry(repository string, registries []portainer.Registry) (
 		return cachedRegistry, nil
 	}
 
-	var match1, match2, match3 *portainer.Registry
+	var match1, match2, match2Org, match2Fallback, match3 *portainer.Registry
 
 	for _, registry := range registries {
 		if strings.Contains(repository, registry.URL) {
-			match2 = &registry
+			match2Fallback = &registry
+
+			if isGithubOrganisationMatch(repository, registry) {
+				match2Org = &registry
+			} else if !isGithubOrganisationRegistry(registry) {
+				match2 = &registry
+			}
 		}
 
 		if registry.Type != portainer.DockerHubRegistry {
@@ -132,7 +138,7 @@ func findBestMatchRegistry(repository string, registries []portainer.Registry) (
 		}
 	}
 
-	match := cmp.Or(match1, match2, match3)
+	match := cmp.Or(match1, match2Org, match2, match2Fallback, match3)
 	if match == nil {
 		return nil, errors.New("no registries matched")
 	}
@@ -140,6 +146,23 @@ func findBestMatchRegistry(repository string, registries []portainer.Registry) (
 	registriesCache.Set(repository, *match, 0)
 
 	return match, nil
+}
+
+// isGithubOrganisationRegistry reports whether registry is a GitHub registry scoped to an organisation
+func isGithubOrganisationRegistry(registry portainer.Registry) bool {
+	return registry.Type == portainer.GithubRegistry && registry.Github.UseOrganisation
+}
+
+// isGithubOrganisationMatch reports whether repository belongs to the organisation of a GitHub registry.
+// The organisation is compared case-insensitively and only as a whole path segment,
+// so organisation "org" does not match "ghcr.io/org-a/app".
+func isGithubOrganisationMatch(repository string, registry portainer.Registry) bool {
+	if !isGithubOrganisationRegistry(registry) {
+		return false
+	}
+
+	prefix := strings.ToLower(registry.URL + "/" + registry.Github.OrganisationName + "/")
+	return strings.HasPrefix(strings.ToLower(repository), prefix)
 }
 
 func cachedRegistry(cacheKey string) (*portainer.Registry, error) {
