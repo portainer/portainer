@@ -30,6 +30,10 @@ Portainer CE is updated periodically, with no guarantees on cadence, and is prov
 - [Documentation](https://docs.portainer.io)
 - [Contribute to the project](CONTRIBUTING.md)
 
+You can also deploy it on a VPS with NodeRings:
+
+[![Deploy on NodeRings](https://noderings.com/badges/deploy-on-noderings.svg)](https://noderings.com/deploy/portainer)
+
 ## Getting help
 
 Portainer CE has no official support channel.
