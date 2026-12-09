@@ -517,3 +517,16 @@ func TestParseHeadersEdgeID(t *testing.T) {
 	// A mismatched Edge ID is rejected and the stored one is kept
 	f("edge-id", "other-id", true, "edge-id")
 }
+
+func TestParseHeadersRejectsNonSegmentEdgeID(t *testing.T) {
+	t.Parallel()
+	handler := mustSetupHandler(t)
+
+	endpoint := &portainer.Endpoint{ID: 45}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(portainer.PortainerAgentEdgeIDHeader, "x/../other-device")
+
+	err := handler.parseHeaders(req, endpoint)
+	require.Error(t, err)
+	assert.Empty(t, endpoint.EdgeID)
+}

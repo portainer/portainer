@@ -203,7 +203,31 @@ func TestMultiFilterDirForPerDevConfigsEnvFiles(t *testing.T) {
 		MultiFilterArgs{{"edge-id", portainer.PerDevConfigsTypeDir}},
 		[]string{"configs/edge-id/edge-id.env"},
 	)
+}
 
+func TestIsSinglePathSegment(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		path     string
+		expected bool
+	}{
+		{name: "traverse dir", path: "x/../device-b", expected: false},
+		{name: "single parent dir", path: "..", expected: false},
+		{name: "current dir", path: ".", expected: false},
+		{name: "empty", path: "", expected: false},
+		{name: "forward slash", path: "a/b", expected: false},
+		{name: "backwards slash", path: `a\b`, expected: false},
+		{name: "pipe", path: "a|b", expected: false},
+		{name: "single path segment", path: "device-a", expected: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, IsSinglePathSegment(tc.path))
+		})
+	}
 }
 
 func TestIsInConfigDir(t *testing.T) {

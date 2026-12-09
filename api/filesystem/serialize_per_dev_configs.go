@@ -85,6 +85,12 @@ func FilterDirForPerDevConfigs(dirEntries []DirEntry, deviceName, configPath str
 	return filteredDirEntries, envFiles
 }
 
+// IsSinglePathSegment reports whether name can't change the directory it is
+// joined onto, e.g. "x/../other-device", "..", or split a path list with "|"
+func IsSinglePathSegment(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\|`)
+}
+
 func shouldIncludeEntry(dirEntry DirEntry, deviceName, configPath string, filterType portainer.PerDevConfigsFilterType) bool {
 	// Include all entries outside of dir A
 	if !isInConfigDir(dirEntry, configPath) {

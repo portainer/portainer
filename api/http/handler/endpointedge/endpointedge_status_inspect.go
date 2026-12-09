@@ -15,6 +15,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/internal/edge/cache"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -138,6 +139,15 @@ func (handler *Handler) endpointEdgeStatusInspect(w http.ResponseWriter, r *http
 func (handler *Handler) parseHeaders(r *http.Request, endpoint *portainer.Endpoint) error {
 	edgeID := r.Header.Get(portainer.PortainerAgentEdgeIDHeader)
 	if endpoint.EdgeID == "" {
+		if edgeID != "" && !filesystem.IsSinglePathSegment(edgeID) {
+			log.Warn().
+				Int("endpoint_id", int(endpoint.ID)).
+				Str("edge_id", edgeID).
+				Msg("Refusing an Edge ID that is not a single path segment")
+
+			return httperror.BadRequest("Invalid Edge ID", errors.New("the Edge ID must be a single path segment"))
+		}
+
 		endpoint.EdgeID = edgeID
 	} else if endpoint.EdgeID != edgeID {
 		return httperror.Forbidden("Permission denied to access environment", errors.New("invalid Edge identifier"))
