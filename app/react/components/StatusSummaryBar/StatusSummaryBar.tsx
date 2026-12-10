@@ -66,18 +66,20 @@ export function StatusSummaryBar<TValue extends string = string>({
 
       <Separator />
 
-      {segments.map(({ key, label, count, color }) => (
-        <FilterBarButton
-          key={key}
-          color={color}
-          count={count}
-          label={label}
-          isSelected={value === key}
-          onClick={() => handleSegmentClick(key)}
-          name={radioGroupName}
-          data-cy={`${dataCy}-${key}`}
-        />
-      ))}
+      {segments
+        .filter(({ count }) => count > 0)
+        .map(({ key, label, count, color }) => (
+          <FilterBarButton
+            key={key}
+            color={color}
+            count={count}
+            label={label}
+            isSelected={value === key}
+            onClick={() => handleSegmentClick(key)}
+            name={radioGroupName}
+            data-cy={`${dataCy}-${key}`}
+          />
+        ))}
 
       {rightSlot ? (
         <div className="ml-auto flex items-center">

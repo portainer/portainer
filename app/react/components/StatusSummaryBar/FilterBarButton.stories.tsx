@@ -20,7 +20,6 @@ export function Example() {
     { label: 'Running', count: 12, color: 'success' },
     { label: 'Stopped', count: 4, color: 'error' },
     { label: 'Outdated', count: 2, color: 'warning' },
-    { label: 'Hidden', count: 0, color: 'gray' },
   ];
 
   return (

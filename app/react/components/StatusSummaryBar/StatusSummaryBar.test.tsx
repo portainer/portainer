@@ -41,9 +41,32 @@ describe('StatusSummaryBar', () => {
     expect(
       screen.getByRole('radio', { name: /filter by outdated/i })
     ).toBeVisible();
-    // Unassigned has count 0, FilterBarButton returns null
+    // Unassigned has count 0, StatusSummaryBar skips it
     expect(
       screen.queryByRole('radio', { name: /filter by unassigned/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('should show the loading placeholder, then a zero total when every count is 0', () => {
+    const { rerender, props } = renderComponent({
+      total: 0,
+      segments: defaultSegments.map((segment) => ({ ...segment, count: 0 })),
+      isLoading: true,
+    });
+
+    expect(
+      screen.getByTestId('status-summary-bar-total-loading')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+
+    rerender(<StatusSummaryBar {...props} isLoading={false} />);
+
+    expect(
+      screen.queryByTestId('status-summary-bar-total-loading')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('0')).toBeVisible();
+    expect(
+      screen.queryByRole('radio', { name: /filter by up/i })
     ).not.toBeInTheDocument();
   });
 

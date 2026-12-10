@@ -32,10 +32,6 @@ export function FilterBarButton({
   isLoading = false,
   'data-cy': dataCy,
 }: Props) {
-  if (!isLoading && count === 0) {
-    return null;
-  }
-
   const colors = color ? colorStyles[color] : undefined;
   return (
     <label
@@ -82,7 +78,10 @@ export function FilterBarButton({
       {!colors && (
         <span className="flex items-baseline gap-2">
           {isLoading ? (
-            <span className="h-8 w-8 animate-pulse rounded bg-gray-3 th-dark:bg-gray-8" />
+            <span
+              className="h-8 w-8 animate-pulse rounded bg-gray-3 th-dark:bg-gray-8"
+              data-cy={`${dataCy}-loading`}
+            />
           ) : (
             <span className="text-2xl font-bold">{count}</span>
           )}

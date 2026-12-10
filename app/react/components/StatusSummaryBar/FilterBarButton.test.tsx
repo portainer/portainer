@@ -38,8 +38,28 @@ describe('FilterBarButton', () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it('should return null when count is 0', () => {
-    const { container } = renderComponent({ count: 0 });
-    expect(container).toBeEmptyDOMElement();
+  it('should render a zero count', () => {
+    renderComponent({ count: 0, label: 'Total' });
+
+    expect(screen.getByText('0')).toBeVisible();
+    expect(screen.getByText('Total')).toBeVisible();
+  });
+
+  it('should swap the loading placeholder for the count once loaded', () => {
+    const { rerender, props } = renderComponent({
+      count: 0,
+      label: 'Total',
+      isLoading: true,
+    });
+
+    expect(screen.getByTestId('filter-bar-button-loading')).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+
+    rerender(<FilterBarButton {...props} isLoading={false} />);
+
+    expect(
+      screen.queryByTestId('filter-bar-button-loading')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('0')).toBeVisible();
   });
 });
