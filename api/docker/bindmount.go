@@ -10,7 +10,10 @@ import (
 	"github.com/docker/docker/client"
 )
 
-var windowsAbsolutePathPrefix = regexp.MustCompile(`^([A-Za-z]:[\\/]|\\\\)`)
+var (
+	windowsPathPrefix = regexp.MustCompile(`^([A-Za-z]:|\\\\)`)
+	volumeNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+)
 
 type MountDescriptor struct {
 	Type       string
@@ -47,8 +50,17 @@ func IsBindMount(m MountDescriptor) bool {
 	return false
 }
 
+// IsBindPath reports whether a HostConfig.Binds entry mounts a host path. Any
+// source that is not a valid volume name is a host path: Podman resolves
+// relative sources such as ".." against its working directory.
 func IsBindPath(bind string) bool {
-	return strings.HasPrefix(bind, "/") || windowsAbsolutePathPrefix.MatchString(bind)
+	if strings.HasPrefix(bind, "/") || windowsPathPrefix.MatchString(bind) {
+		return true
+	}
+
+	source, _, _ := strings.Cut(bind, ":")
+
+	return !volumeNamePattern.MatchString(source)
 }
 
 func InspectVolumeIsBindMount(ctx context.Context, cli *client.Client, volumeName string) (bool, error) {

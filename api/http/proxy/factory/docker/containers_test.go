@@ -277,6 +277,13 @@ func TestDecorateContainerCreationOperation_BindMountRestrictions(t *testing.T) 
 		"HostConfig": map[string]any{"Binds": []string{`C:\Users\Public:C:\data`}},
 	}, false, true)
 
+	// relative bind sources are host paths, not volume names
+	for _, source := range []string{".", "..", "./x", "../x", "../../../../../../../../../"} {
+		f(nil, map[string]any{
+			"HostConfig": map[string]any{"Binds": []string{source + ":/host"}},
+		}, false, true)
+	}
+
 	// bind Type match is case-insensitive
 	f(nil, map[string]any{
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "BIND", "Source": "/", "Target": "/host"}}},

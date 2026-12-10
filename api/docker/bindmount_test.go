@@ -80,8 +80,26 @@ func TestIsBindPath(t *testing.T) {
 	// Windows drive-letter absolute host path, forward-slash form
 	f("C:/data:C:/container", true)
 
+	// Windows drive-relative host path, with no slash after the colon
+	f(`C:..\host:C:\data`, true)
+
 	// named volume, not a host path
 	f("myvolume:/data", false)
+
+	// named volume using every character a volume name allows
+	f("my_vol-1.2:/data", false)
+
+	// relative host paths are resolved by Podman against its working directory
+	f(".:/host", true)
+	f("..:/host", true)
+	f("./:/host", true)
+	f("./x:/host", true)
+	f("../x:/host", true)
+	f("../../../../../../../../../:/host", true)
+
+	// a source that is not a valid volume name is not a named volume
+	f("~/x:/host", true)
+	f(":/host", true)
 
 	// Windows named-pipe UNC path
 	f(`\\.\pipe\docker_engine:\\.\pipe\docker_engine`, true)
