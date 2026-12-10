@@ -128,9 +128,9 @@ func CheckURL(ctx context.Context, rawURL string) error {
 // DialContext resolves addr, validates all resolved IPs against the allowlist policy,
 // then dials using d.base with the first resolved IP to prevent DNS rebinding attacks.
 func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	allowList, err := d.service.ReadParsed(portainer.AllowListSSRF)
+	allowList, err := d.readAllowList()
 	if err != nil {
-		return nil, fmt.Errorf("ssrf: reading allow list: %w", err)
+		return nil, err
 	}
 
 	if allowList.Mode == portainer.SSRFModeOff {
@@ -142,6 +142,56 @@ func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net
 		return nil, fmt.Errorf("ssrf: invalid address %q: %w", addr, err)
 	}
 
+	ip, err := pinnedIP(ctx, allowList, host)
+	if err != nil {
+		return nil, err
+	}
+
+	return d.base(ctx, network, net.JoinHostPort(ip.String(), port))
+}
+
+// PinnedHost validates host against the active SSRF policy and returns the IP
+// it resolved to and checked, for callers that dial the host themselves with
+// no hook to plug in DialContext (e.g. go-git's git:// transport). Returns
+// host unchanged when SSRF protection is disabled, and in audit mode after
+// logging any violation, so audit mode never alters the destination.
+func PinnedHost(ctx context.Context, host string) (string, error) {
+	d := globalDialer.Load()
+	if d == nil {
+		return host, nil
+	}
+
+	allowList, err := d.readAllowList()
+	if err != nil {
+		return "", err
+	}
+
+	if allowList.Mode == portainer.SSRFModeOff {
+		return host, nil
+	}
+
+	ip, err := pinnedIP(ctx, allowList, host)
+	if err != nil {
+		return "", err
+	}
+
+	if allowList.Mode == portainer.SSRFModeAudit {
+		return host, nil
+	}
+
+	return ip.String(), nil
+}
+
+func (d *safeDialer) readAllowList() (*portainer.ParsedAllowList, error) {
+	allowList, err := d.service.ReadParsed(portainer.AllowListSSRF)
+	if err != nil {
+		return nil, fmt.Errorf("ssrf: reading allow list: %w", err)
+	}
+
+	return allowList, nil
+}
+
+func pinnedIP(ctx context.Context, allowList *portainer.ParsedAllowList, host string) (net.IP, error) {
 	resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, fmt.Errorf("ssrf: resolving %q: %w", host, err)
@@ -151,12 +201,8 @@ func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net
 		return nil, fmt.Errorf("ssrf: no addresses resolved for %q", host)
 	}
 
-	// Dial by resolved IP regardless of how the host was allowed to close the
-	// window between DNS validation and the TCP handshake (DNS rebinding).
-	dialTarget := net.JoinHostPort(resolved[0].IP.String(), port)
-
 	if allowList.Hosts[host] || matchesWildcard(host, allowList.Wilds) {
-		return d.base(ctx, network, dialTarget)
+		return resolved[0].IP, nil
 	}
 
 	for _, a := range resolved {
@@ -170,7 +216,7 @@ func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net
 		}
 	}
 
-	return d.base(ctx, network, dialTarget)
+	return resolved[0].IP, nil
 }
 
 func (d *safeDialer) checkHost(ctx context.Context, host string) error {

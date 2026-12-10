@@ -2,7 +2,6 @@ package git
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"strconv"
 
@@ -26,28 +25,46 @@ func NewSSRFGitTransport(inner gittransport.Transport) gittransport.Transport {
 }
 
 func (t *ssrfGitTransport) NewUploadPackSession(ep *gittransport.Endpoint, auth gittransport.AuthMethod) (gittransport.UploadPackSession, error) {
-	if err := checkEndpointSSRF(ep); err != nil {
+	pinnedEp, err := pinEndpointSSRF(ep)
+	if err != nil {
 		return nil, err
 	}
 
-	return t.inner.NewUploadPackSession(ep, auth)
+	return t.inner.NewUploadPackSession(pinnedEp, auth)
 }
 
 func (t *ssrfGitTransport) NewReceivePackSession(ep *gittransport.Endpoint, auth gittransport.AuthMethod) (gittransport.ReceivePackSession, error) {
-	if err := checkEndpointSSRF(ep); err != nil {
+	pinnedEp, err := pinEndpointSSRF(ep)
+	if err != nil {
 		return nil, err
 	}
 
-	return t.inner.NewReceivePackSession(ep, auth)
+	return t.inner.NewReceivePackSession(pinnedEp, auth)
 }
 
-func checkEndpointSSRF(ep *gittransport.Endpoint) error {
+func pinEndpointSSRF(ep *gittransport.Endpoint) (*gittransport.Endpoint, error) {
 	port := ep.Port
 	if port <= 0 {
 		port = gitDefaultPort
 	}
 
-	rawURL := fmt.Sprintf("git://%s/", net.JoinHostPort(ep.Host, strconv.Itoa(port)))
+	addr := net.JoinHostPort(ep.Host, strconv.Itoa(port))
 
-	return ssrf.CheckURL(context.Background(), rawURL)
+	if ep.Protocol != "git" {
+		if err := ssrf.CheckURL(context.Background(), "git://"+addr+"/"); err != nil {
+			return nil, err
+		}
+
+		return ep, nil
+	}
+
+	pinnedHost, err := ssrf.PinnedHost(context.Background(), ep.Host)
+	if err != nil {
+		return nil, err
+	}
+
+	pinnedEp := *ep
+	pinnedEp.Host = pinnedHost
+
+	return &pinnedEp, nil
 }

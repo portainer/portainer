@@ -442,3 +442,95 @@ func TestDialContext_AllowedByExactHostname(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 }
+
+// TestPinnedHost_NotConfigured verifies that PinnedHost passes host through
+// unchanged when SSRF protection was never configured.
+func TestPinnedHost_NotConfigured(t *testing.T) {
+	globalDialer.Store(nil)
+
+	got, err := PinnedHost(t.Context(), "169.254.169.254")
+	require.NoError(t, err)
+	require.Equal(t, "169.254.169.254", got)
+}
+
+func TestPinnedHost_DisabledReturnsHostUnchanged(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeOff, nil))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	got, err := PinnedHost(t.Context(), "169.254.169.254")
+	require.NoError(t, err)
+	require.Equal(t, "169.254.169.254", got)
+}
+
+func TestPinnedHost_BlocksDisallowedIP(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeEnforce, []string{"8.8.8.0/24"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	_, err = PinnedHost(t.Context(), "169.254.169.254")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "ssrf")
+}
+
+func TestPinnedHost_AllowedByCIDR(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeEnforce, []string{"127.0.0.0/8"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	got, err := PinnedHost(t.Context(), "127.0.0.1")
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1", got)
+}
+
+func TestPinnedHost_AuditModeAllowsBlockedIP(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeAudit, []string{"8.8.8.0/24"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	got, err := PinnedHost(t.Context(), "169.254.169.254")
+	require.NoError(t, err)
+	require.Equal(t, "169.254.169.254", got)
+}
+
+// TestPinnedHost_AuditModeKeepsHostname verifies that audit mode validates
+// and logs but never rewrites a hostname to its resolved IP
+func TestPinnedHost_AuditModeKeepsHostname(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeAudit, []string{"8.8.8.0/24"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	got, err := PinnedHost(t.Context(), "localhost")
+	require.NoError(t, err)
+	require.Equal(t, "localhost", got)
+}
+
+// TestPinnedHost_PinsResolvedHostname verifies that an allowed hostname is
+// pinned to the IP it resolved to, not returned as the bare hostname.
+func TestPinnedHost_PinsResolvedHostname(t *testing.T) {
+	addrs, err := net.DefaultResolver.LookupIPAddr(t.Context(), "localhost")
+	require.NoError(t, err)
+	require.NotEmpty(t, addrs, "localhost must resolve to at least one address")
+
+	err = Configure(newStaticService(portainer.SSRFModeEnforce, []string{"localhost"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	got, err := PinnedHost(t.Context(), "localhost")
+	require.NoError(t, err)
+	require.Equal(t, addrs[0].IP.String(), got)
+}
+
+// TestPinnedHost_DNSError verifies that a DNS resolution failure is
+// propagated as an SSRF-prefixed error.
+func TestPinnedHost_DNSError(t *testing.T) {
+	err := Configure(newStaticService(portainer.SSRFModeEnforce, []string{}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = PinnedHost(ctx, "portainer-nonexistent.test.invalid")
+	require.Error(t, err)
+}
