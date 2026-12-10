@@ -272,17 +272,18 @@ func containerHasBlackListedLabel(containerLabels map[string]any, labelBlackList
 func (transport *Transport) decorateContainerCreationOperation(request *http.Request, resourceIdentifierAttribute string, resourceType portainer.ResourceControlType) (*http.Response, error) {
 	type PartialContainer struct {
 		HostConfig struct {
-			Privileged  bool           `json:"Privileged"`
-			PidMode     string         `json:"PidMode"`
-			Devices     []any          `json:"Devices"`
-			Sysctls     map[string]any `json:"Sysctls"`
-			SecurityOpt []string       `json:"SecurityOpt"`
-			CapAdd      []string       `json:"CapAdd"`
-			CapDrop     []string       `json:"CapDrop"`
-			Binds       []string       `json:"Binds"`
-			VolumesFrom []string       `json:"VolumesFrom"`
-			Mounts      []PartialMount `json:"Mounts"`
-			NetworkMode string         `json:"NetworkMode"`
+			Privileged        bool           `json:"Privileged"`
+			PidMode           string         `json:"PidMode"`
+			Devices           []any          `json:"Devices"`
+			DeviceCgroupRules []string       `json:"DeviceCgroupRules"`
+			Sysctls           map[string]any `json:"Sysctls"`
+			SecurityOpt       []string       `json:"SecurityOpt"`
+			CapAdd            []string       `json:"CapAdd"`
+			CapDrop           []string       `json:"CapDrop"`
+			Binds             []string       `json:"Binds"`
+			VolumesFrom       []string       `json:"VolumesFrom"`
+			Mounts            []PartialMount `json:"Mounts"`
+			NetworkMode       string         `json:"NetworkMode"`
 		} `json:"HostConfig"`
 		NetworkingConfig struct {
 			EndpointsConfig map[string]PartialEndpointSettings `json:"EndpointsConfig"`
@@ -328,7 +329,7 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			return forbiddenResponse, ErrPIDHostNamespaceForbidden
 		}
 
-		if !securitySettings.AllowDeviceMappingForRegularUsers && len(partialContainer.HostConfig.Devices) > 0 {
+		if !securitySettings.AllowDeviceMappingForRegularUsers && (len(partialContainer.HostConfig.Devices) > 0 || len(partialContainer.HostConfig.DeviceCgroupRules) > 0) {
 			return forbiddenResponse, ErrDeviceMappingForbidden
 		}
 

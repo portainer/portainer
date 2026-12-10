@@ -179,7 +179,7 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 			return errors.New("pid host disabled for non administrator users")
 		}
 
-		if !config.SecuritySettings.AllowDeviceMappingForRegularUsers && len(service.Devices) > 0 {
+		if !config.SecuritySettings.AllowDeviceMappingForRegularUsers && (len(service.Devices) > 0 || len(service.DeviceCgroupRules) > 0) {
 			return errors.New("device mapping disabled for non administrator users")
 		}
 

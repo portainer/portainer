@@ -2155,3 +2155,51 @@ services:
     image: alpine
 `), false, "")
 }
+
+func TestIsValidStackFile_DeviceMappingRestrictions(t *testing.T) {
+	t.Parallel()
+
+	const workingDir = "/data/compose/17"
+	const forbidden = "device mapping disabled for non administrator users"
+
+	f := func(yamlContent []byte, allowDeviceMapping bool, wantErrSubstring string) {
+		t.Helper()
+
+		err := IsValidStackFile(t.Context(), StackFileValidationConfig{
+			Content:          yamlContent,
+			SecuritySettings: &portainer.EndpointSecuritySettings{AllowDeviceMappingForRegularUsers: allowDeviceMapping},
+			NetworkAccess:    unrestrictedNetworks,
+			WorkingDir:       workingDir,
+			ProjectPath:      workingDir,
+		})
+
+		if wantErrSubstring == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErrSubstring)
+	}
+
+	devices := []byte(`
+services:
+  x:
+    image: alpine
+    devices:
+      - /dev/sda:/dev/sda
+`)
+
+	deviceCgroupRules := []byte(`
+services:
+  x:
+    image: alpine
+    device_cgroup_rules:
+      - "b *:* rwm"
+`)
+
+	f(devices, false, forbidden)
+	f(deviceCgroupRules, false, forbidden)
+	f(devices, true, "")
+	f(deviceCgroupRules, true, "")
+}

@@ -479,3 +479,32 @@ func TestDecorateContainerCreationOperation_CapabilitiesForbidden(t *testing.T) 
 		require.NoError(t, err, field)
 	}
 }
+
+func TestDecorateContainerCreationOperation_DeviceMappingForbidden(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	bodies := map[string]map[string]any{
+		"Devices": {
+			"HostConfig": map[string]any{"Devices": []map[string]string{{"PathOnHost": "/dev/sda", "PathInContainer": "/dev/sda", "CgroupPermissions": "rwm"}}},
+		},
+		"DeviceCgroupRules": {
+			"HostConfig": map[string]any{"DeviceCgroupRules": []string{"b *:* rwm"}},
+		},
+	}
+
+	for field, body := range bodies {
+		resp, err := transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.ErrorIs(t, err, ErrDeviceMappingForbidden, field)
+		require.NotNil(t, resp, field)
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, field)
+		require.NoError(t, resp.Body.Close(), field)
+
+		resp, err = transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.adminUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.NoError(t, err, field)
+		require.NotNil(t, resp, field)
+		require.NoError(t, resp.Body.Close(), field)
+	}
+}
