@@ -278,6 +278,8 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			DeviceCgroupRules []string       `json:"DeviceCgroupRules"`
 			Sysctls           map[string]any `json:"Sysctls"`
 			SecurityOpt       []string       `json:"SecurityOpt"`
+			MaskedPaths       []string       `json:"MaskedPaths"`
+			ReadonlyPaths     []string       `json:"ReadonlyPaths"`
 			CapAdd            []string       `json:"CapAdd"`
 			CapDrop           []string       `json:"CapDrop"`
 			Binds             []string       `json:"Binds"`
@@ -337,7 +339,9 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			return forbiddenResponse, ErrSysCtlSettingsForbidden
 		}
 
-		if !securitySettings.AllowSecurityOptForRegularUsers && len(partialContainer.HostConfig.SecurityOpt) > 0 {
+		// Any MaskedPaths or ReadonlyPaths list, even an empty one, replaces the daemon's default /proc masking:
+		// it is what security-opt systempaths=unconfined compiles to
+		if !securitySettings.AllowSecurityOptForRegularUsers && (len(partialContainer.HostConfig.SecurityOpt) > 0 || partialContainer.HostConfig.MaskedPaths != nil || partialContainer.HostConfig.ReadonlyPaths != nil) {
 			return forbiddenResponse, ErrSecurityOptSettingsForbidden
 		}
 

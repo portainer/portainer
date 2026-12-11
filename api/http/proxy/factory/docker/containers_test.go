@@ -515,3 +515,49 @@ func TestDecorateContainerCreationOperation_DeviceMappingForbidden(t *testing.T)
 		require.NoError(t, resp.Body.Close(), field)
 	}
 }
+
+func TestDecorateContainerCreationOperation_SecurityOptForbidden(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	forbidden := map[string]map[string]any{
+		"SecurityOpt":         {"SecurityOpt": []string{"systempaths=unconfined"}},
+		"empty MaskedPaths":   {"MaskedPaths": []string{}},
+		"empty ReadonlyPaths": {"ReadonlyPaths": []string{}},
+		"custom MaskedPaths":  {"MaskedPaths": []string{"/nonexistent"}},
+		"lowercase key":       {"maskedpaths": []string{}},
+	}
+
+	for name, hostConfig := range forbidden {
+		body := map[string]any{"HostConfig": hostConfig}
+
+		resp, err := transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.ErrorIs(t, err, ErrSecurityOptSettingsForbidden, name)
+		require.NotNil(t, resp, name)
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, name)
+		require.NoError(t, resp.Body.Close(), name)
+
+		resp, err = transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.adminUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.NoError(t, err, name)
+		require.NotNil(t, resp, name)
+		require.NoError(t, resp.Body.Close(), name)
+	}
+
+	// omitted or null lists keep the daemon defaults
+	allowed := map[string]map[string]any{
+		"omitted": {},
+		"null":    {"MaskedPaths": nil, "ReadonlyPaths": nil},
+	}
+
+	for name, hostConfig := range allowed {
+		body := map[string]any{"HostConfig": hostConfig}
+
+		resp, err := transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+		require.NoError(t, err, name)
+		require.NotNil(t, resp, name)
+		require.Equal(t, http.StatusOK, resp.StatusCode, name)
+		require.NoError(t, resp.Body.Close(), name)
+	}
+}
