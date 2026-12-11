@@ -125,6 +125,15 @@ func CheckURL(ctx context.Context, rawURL string) error {
 	return d.checkHost(ctx, host)
 }
 
+func DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := globalDialer.Load()
+	if d == nil {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	return d.DialContext(ctx, network, addr)
+}
+
 // DialContext resolves addr, validates all resolved IPs against the allowlist policy,
 // then dials using d.base with the first resolved IP to prevent DNS rebinding attacks.
 func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {

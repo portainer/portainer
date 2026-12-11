@@ -11,6 +11,7 @@ import (
 
 func InstallSSRFProtocols() {
 	gogithttp.DefaultClient = gogithttp.NewClient(&http.Client{Transport: http.DefaultTransport})
+	registerSSHSSRFDialer()
 
 	client.InstallProtocol("git", NewSSRFGitTransport(git.DefaultClient))
 	client.InstallProtocol("ssh", NewSSRFGitTransport(ssh.DefaultClient))

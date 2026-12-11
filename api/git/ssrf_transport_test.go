@@ -2,6 +2,7 @@ package git
 
 import (
 	"net"
+	"net/url"
 	"testing"
 
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
@@ -9,7 +10,9 @@ import (
 	portainer "github.com/portainer/portainer/api"
 
 	gittransport "github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/proxy"
 )
 
 type staticAllowListService struct {
@@ -33,6 +36,83 @@ func configureSSRF(t *testing.T, mode portainer.SSRFMode, entries []string) {
 		err := ssrf.Configure(&staticAllowListService{parsed: portainer.ParsedAllowList{Mode: portainer.SSRFModeOff}})
 		require.NoError(t, err)
 	})
+}
+
+func TestPinSSHDial(t *testing.T) {
+	f := func(ep *gittransport.Endpoint, wantSameEndpoint bool, wantProxyURL string) {
+		t.Helper()
+
+		got := pinSSHDial(ep)
+
+		if wantSameEndpoint {
+			require.Same(t, ep, got)
+		} else {
+			require.NotSame(t, ep, got)
+			require.Equal(t, ep.Host, got.Host)
+		}
+
+		require.Equal(t, wantProxyURL, got.Proxy.URL)
+	}
+
+	// non-ssh protocols are left untouched
+	f(&gittransport.Endpoint{Protocol: "git", Host: "git.example.com"}, true, "")
+
+	// ssh endpoints with no proxy already configured get pinned through sshSSRFDialer
+	f(&gittransport.Endpoint{Protocol: "ssh", Host: "git.example.com"}, false, sshSSRFProxyScheme+"://")
+
+	// ssh endpoints with an existing proxy are left untouched
+	f(&gittransport.Endpoint{Protocol: "ssh", Host: "git.example.com", Proxy: gittransport.ProxyOptions{URL: "socks5://proxy.example.com"}}, true, "socks5://proxy.example.com")
+}
+
+// TestRegisterSSHSSRFDialer_RoutesThroughSSRF verifies the actual injection
+// point go-git's ssh transport uses: dial() calls proxy.FromURL(ep.Proxy.URL)
+// to obtain a dialer, so this reproduces that lookup and confirms the dialer
+// it gets back enforces the SSRF policy on the real TCP dial, not just on the
+// preflight pinEndpointSSRF hostname check.
+func TestRegisterSSHSSRFDialer_RoutesThroughSSRF(t *testing.T) {
+	registerSSHSSRFDialer()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() {
+		closeErr := l.Close()
+		assert.NoError(t, closeErr)
+	}()
+
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			closeErr := conn.Close()
+			assert.NoError(t, closeErr)
+		}
+	}()
+
+	proxyURL, err := url.Parse(sshSSRFProxyScheme + "://")
+	require.NoError(t, err)
+
+	dialer, err := proxy.FromURL(proxyURL, proxy.Direct)
+	require.NoError(t, err)
+
+	ctxDialer, ok := dialer.(proxy.ContextDialer)
+	require.True(t, ok)
+
+	configureSSRF(t, portainer.SSRFModeEnforce, nil)
+
+	_, err = ctxDialer.DialContext(t.Context(), "tcp", l.Addr().String())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "ssrf")
+
+	configureSSRF(t, portainer.SSRFModeEnforce, []string{"127.0.0.1"})
+
+	conn, err := ctxDialer.DialContext(t.Context(), "tcp", l.Addr().String())
+	require.NoError(t, err)
+
+	closeErr := conn.Close()
+	require.NoError(t, closeErr)
 }
 
 type recordingTransport struct {
@@ -101,9 +181,9 @@ func TestPinEndpointSSRF_PinsResolvedIPForGitProtocol(t *testing.T) {
 
 // http(s) already gets a real dial-level hook further down the stack through
 // http.DefaultTransport, so its Host must stay untouched here: replacing it
-// with an IP would break TLS SNI and certificate validation. ssh has no such
-// hook (go-git dials it through golang.org/x/net/proxy) and keeps only the
-// CheckURL preflight, since its Host is also used for known_hosts lookups.
+// with an IP would break TLS SNI and certificate validation. ssh gets its
+// dial-level hook through pinSSHDial instead, and keeps its Host since it is
+// also used for known_hosts lookups.
 func TestPinEndpointSSRF_KeepsHostnameForNonGitProtocol(t *testing.T) {
 	configureSSRF(t, portainer.SSRFModeEnforce, []string{"localhost"})
 

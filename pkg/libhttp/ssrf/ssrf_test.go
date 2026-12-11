@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -441,6 +442,55 @@ func TestDialContext_AllowedByExactHostname(t *testing.T) {
 	resp, err := client.Get("http://localhost:" + portStr)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+}
+
+// TestDialContext_Package is an end-to-end test of the package-level
+// DialContext, the entry point non-http callers (such as go-git's ssh
+// transport) use to get the same protection as an SSRF-wrapped http.Transport.
+func TestDialContext_Package(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() {
+		closeErr := l.Close()
+		assert.NoError(t, closeErr)
+	}()
+
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			closeErr := conn.Close()
+			assert.NoError(t, closeErr)
+		}
+	}()
+
+	addr := l.Addr().String()
+
+	conn, err := DialContext(t.Context(), "tcp", addr)
+	require.NoError(t, err)
+
+	closeErr := conn.Close()
+	require.NoError(t, closeErr)
+
+	err = Configure(newStaticService(portainer.SSRFModeEnforce, []string{"8.8.8.8"}))
+	require.NoError(t, err)
+	t.Cleanup(func() { globalDialer.Store(nil) })
+
+	_, err = DialContext(t.Context(), "tcp", addr)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "ssrf")
+
+	err = Configure(newStaticService(portainer.SSRFModeEnforce, []string{"127.0.0.1"}))
+	require.NoError(t, err)
+
+	conn, err = DialContext(t.Context(), "tcp", addr)
+	require.NoError(t, err)
+
+	closeErr = conn.Close()
+	require.NoError(t, closeErr)
 }
 
 // TestPinnedHost_NotConfigured verifies that PinnedHost passes host through
