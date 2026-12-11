@@ -28,6 +28,8 @@ module.exports = {
         // html is pinned to 16px, so this is exactly 10px.
         '2xs': ['0.625rem', { lineHeight: '0.875rem' }],
       },
+      // Tailwind 3.4 added spacing values to minHeight; backport them for min-h-<spacing> utilities.
+      minHeight: defaultTheme.spacing,
       animation: {
         'spin-slow': 'spin 2s linear infinite',
       },
