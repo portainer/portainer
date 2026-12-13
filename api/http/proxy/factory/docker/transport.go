@@ -1,23 +1,21 @@
 package docker
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker/client"
+	"github.com/portainer/portainer/api/http/proxy/factory/dockerhub"
 	"github.com/portainer/portainer/api/http/proxy/factory/utils"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
@@ -236,39 +234,12 @@ func (transport *Transport) proxyAgentRequest(r *http.Request, unversionedPath s
 	case strings.HasPrefix(requestPath, "/browse"):
 		return transport.proxyAgentBrowseRequest(r, requestPath)
 	case strings.HasPrefix(requestPath, "/dockerhub"):
-		requestPath, registryIdString := path.Split(r.URL.Path)
-
-		registryID, err := strconv.Atoi(registryIdString)
-		if err != nil {
-			return nil, fmt.Errorf("missing registry id: %w", err)
-		}
-
-		r.URL.Path = strings.TrimSuffix(requestPath, "/")
-
-		registry := &portainer.Registry{
-			Type: portainer.DockerHubRegistry,
-		}
-
-		if registryID != 0 {
-			registry, err = transport.dataStore.Registry().Read(portainer.RegistryID(registryID))
-			if err != nil {
-				return nil, fmt.Errorf("failed fetching registry: %w", err)
-			}
-		}
-
-		if registry.Type != portainer.DockerHubRegistry {
-			return nil, errors.New("Invalid registry type")
-		}
-
-		newBody, err := json.Marshal(registry)
-		if err != nil {
+		err := dockerhub.RewriteStatusRequest(r, transport.dataStore, nil, transport.endpoint.ID)
+		if errors.Is(err, dockerhub.ErrRegistryAccessDenied) {
+			return utils.WriteAccessDeniedResponse()
+		} else if err != nil {
 			return nil, err
 		}
-
-		r.Method = http.MethodPost
-
-		r.Body = io.NopCloser(bytes.NewReader(newBody))
-		r.ContentLength = int64(len(newBody))
 	}
 
 	return transport.executeDockerRequest(r)

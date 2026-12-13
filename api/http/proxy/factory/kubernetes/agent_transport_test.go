@@ -1,11 +1,14 @@
 package kubernetes
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/pkg/agentidentity"
 	"github.com/portainer/portainer/pkg/agentsign"
@@ -234,4 +237,72 @@ func TestAgentTransport_roundTrip_LimitsStandardUsersToKubernetesRoutes(t *testi
 	assertAgentRouteAccess(t, func(request *http.Request) (*http.Response, error) {
 		return transport.roundTrip(request, false)
 	})
+}
+
+func TestAgentTransport_roundTrip_DockerHubStatusChecksRegistryAccess(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, false)
+	endpoint := &portainer.Endpoint{
+		ID:                 1,
+		Type:               portainer.AgentOnKubernetesEnvironment,
+		UserAccessPolicies: portainer.UserAccessPolicies{standardUserID: portainer.AccessPolicy{}},
+	}
+	// The store assigns user IDs in order, so the admin takes ID 1 and the
+	// standard user gets the ID newTestTokenManager caches a token for.
+	require.NoError(t, store.User().Create(&portainer.User{Username: "admin", Role: portainer.AdministratorRole}))
+	standard := &portainer.User{Username: "standard", Role: portainer.StandardUserRole}
+	require.NoError(t, store.User().Create(standard))
+	require.Equal(t, standardUserID, standard.ID)
+	require.NoError(t, store.Endpoint().Create(endpoint))
+
+	granted := &portainer.Registry{
+		Type: portainer.DockerHubRegistry,
+		Name: "granted-registry",
+		RegistryAccesses: portainer.RegistryAccesses{
+			endpoint.ID: portainer.RegistryAccessPolicies{
+				UserAccessPolicies: portainer.UserAccessPolicies{standardUserID: portainer.AccessPolicy{}},
+			},
+		},
+	}
+	require.NoError(t, store.Registry().Create(granted))
+
+	notGranted := &portainer.Registry{Type: portainer.DockerHubRegistry, Name: "someone-elses-registry"}
+	require.NoError(t, store.Registry().Create(notGranted))
+
+	tests := []struct {
+		name          string
+		registryID    portainer.RegistryID
+		wantForwarded bool
+	}{
+		{name: "a user granted the registry reaches the agent", registryID: granted.ID, wantForwarded: true},
+		{name: "a user without access to the registry is denied", registryID: notGranted.ID},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var forwarded atomic.Bool
+			agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded.Store(true)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer agent.Close()
+
+			transport := &agentTransport{
+				signatureService: testhelpers.NewSignatureService(t),
+				baseTransport:    newBaseTransport(&http.Transport{}, newTestTokenManager(), endpoint, nil, store, nil),
+			}
+
+			resp, err := transport.roundTrip(newStandardUserRequest(t, fmt.Sprintf("%s/v2/dockerhub/%d", agent.URL, test.registryID)), false)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			require.Equal(t, test.wantForwarded, forwarded.Load(), "registry credentials reach the agent only for a granted registry")
+			if !test.wantForwarded {
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			}
+		})
+	}
 }

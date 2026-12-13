@@ -1,12 +1,14 @@
 package kubernetes
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/http/proxy/factory/dockerhub"
 	"github.com/portainer/portainer/api/http/proxy/factory/utils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/pkg/agentidentity"
@@ -65,8 +67,10 @@ func (transport *agentTransport) roundTrip(request *http.Request, fipsMode bool)
 	}
 
 	if strings.HasPrefix(request.URL.Path, "/v2") {
-		err := decorateAgentRequest(request, transport.dataStore)
-		if err != nil {
+		err := decorateAgentRequest(request, transport.dataStore, transport.k8sClientFactory, transport.endpoint.ID)
+		if errors.Is(err, dockerhub.ErrRegistryAccessDenied) {
+			return utils.WriteAccessDeniedResponse()
+		} else if err != nil {
 			return nil, err
 		}
 	}

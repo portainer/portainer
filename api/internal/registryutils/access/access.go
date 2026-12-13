@@ -12,6 +12,10 @@ import (
 	"github.com/portainer/portainer/api/kubernetes/cli"
 )
 
+// ErrRegistryAccessDenied is returned by GetAccessibleRegistry when the user may not
+// use the registry on the environment.
+var ErrRegistryAccessDenied = errors.New("user does not has permission to get the registry")
+
 func hasPermission(
 	dataStore dataservices.DataStore,
 	k8sClientFactory *cli.ClientFactory,
@@ -94,8 +98,7 @@ func GetAccessibleRegistry(
 	}
 
 	if !hasPermission {
-		err = errors.New("user does not has permission to get the registry")
-		return nil, err
+		return nil, ErrRegistryAccessDenied
 	}
 
 	return

@@ -10,7 +10,9 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/client"
+	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/endpointutils"
+	"github.com/portainer/portainer/api/internal/registryutils/access"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -59,6 +61,10 @@ func (handler *Handler) endpointDockerhubStatus(w http.ResponseWriter, r *http.R
 		return httperror.BadRequest("Invalid environment type", errors.New("Invalid environment type"))
 	}
 
+	if err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint); err != nil {
+		return httperror.Forbidden("Permission denied to access environment", err)
+	}
+
 	registryID, err := request.RetrieveNumericRouteVariableValue(r, "registryId")
 	if err != nil {
 		return httperror.BadRequest("Invalid registry identifier route variable", err)
@@ -69,11 +75,18 @@ func (handler *Handler) endpointDockerhubStatus(w http.ResponseWriter, r *http.R
 	if registryID == 0 {
 		registry = &portainer.Registry{}
 	} else {
-		registry, err = handler.DataStore.Registry().Read(portainer.RegistryID(registryID))
+		tokenData, err := security.RetrieveTokenData(r)
+		if err != nil {
+			return httperror.InternalServerError("Unable to retrieve user authentication token", err)
+		}
+
+		registry, err = access.GetAccessibleRegistry(handler.DataStore, handler.K8sClientFactory, tokenData.ID, endpoint.ID, portainer.RegistryID(registryID))
 		if handler.DataStore.IsErrObjectNotFound(err) {
 			return httperror.NotFound("Unable to find a registry with the specified identifier inside the database", err)
+		} else if errors.Is(err, access.ErrRegistryAccessDenied) {
+			return httperror.Forbidden("Access denied to registry", err)
 		} else if err != nil {
-			return httperror.InternalServerError("Unable to find a registry with the specified identifier inside the database", err)
+			return httperror.InternalServerError("Unable to check access to the registry", err)
 		}
 
 		if registry.Type != portainer.DockerHubRegistry {

@@ -1,9 +1,7 @@
 package kubernetes
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"path"
@@ -14,6 +12,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/http/proxy/factory/dockerhub"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/pkg/agentidentity"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
-	"github.com/segmentio/encoding/json"
 )
 
 type baseTransport struct {
@@ -273,49 +271,18 @@ func isStandardUserAgentRoute(requestPath string) bool {
 
 // #region DECORATE FUNCTIONS
 
-func decorateAgentRequest(r *http.Request, dataStore dataservices.DataStore) error {
+// decorateAgentRequest prepares a /v2 agent request before it is sent.
+// It returns dockerhub.ErrRegistryAccessDenied when the user may not use the requested registry.
+func decorateAgentRequest(r *http.Request, dataStore dataservices.DataStore, k8sClientFactory *cli.ClientFactory, endpointID portainer.EndpointID) error {
 	requestPath := strings.TrimPrefix(r.URL.Path, "/v2")
 
-	if strings.HasPrefix(requestPath, "/dockerhub") {
-		return decorateAgentDockerHubRequest(r, dataStore)
+	if !strings.HasPrefix(requestPath, "/dockerhub") {
+		return nil
 	}
 
-	return nil
-}
-
-func decorateAgentDockerHubRequest(r *http.Request, dataStore dataservices.DataStore) error {
-	requestPath, registryIdString := path.Split(r.URL.Path)
-
-	registryID, err := strconv.Atoi(registryIdString)
-	if err != nil {
-		return fmt.Errorf("missing registry id: %w", err)
+	if err := dockerhub.RewriteStatusRequest(r, dataStore, k8sClientFactory, endpointID); err != nil {
+		return fmt.Errorf("failed decorating agent dockerhub request: %w", err)
 	}
-
-	r.URL.Path = strings.TrimSuffix(requestPath, "/")
-
-	registry := &portainer.Registry{
-		Type: portainer.DockerHubRegistry,
-	}
-
-	if registryID != 0 {
-		registry, err = dataStore.Registry().Read(portainer.RegistryID(registryID))
-		if err != nil {
-			return fmt.Errorf("failed fetching registry: %w", err)
-		}
-	}
-
-	if registry.Type != portainer.DockerHubRegistry {
-		return errors.New("invalid registry type")
-	}
-
-	newBody, err := json.Marshal(registry)
-	if err != nil {
-		return fmt.Errorf("failed marshaling registry: %w", err)
-	}
-
-	r.Method = http.MethodPost
-	r.Body = io.NopCloser(bytes.NewReader(newBody))
-	r.ContentLength = int64(len(newBody))
 
 	return nil
 }

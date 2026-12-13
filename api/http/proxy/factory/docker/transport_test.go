@@ -1692,3 +1692,84 @@ func TestTransport_proxyDockerRequest_PodmanNativeAPIIsAdminOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestTransport_proxyDockerRequest_DockerHubStatusChecksRegistryAccess(t *testing.T) {
+	t.Parallel()
+
+	granted := portainer.User{ID: 1, Username: "granted", Role: portainer.StandardUserRole}
+	outsider := portainer.User{ID: 2, Username: "outsider", Role: portainer.StandardUserRole}
+	endpoint := &portainer.Endpoint{
+		ID:   1,
+		Type: portainer.AgentOnDockerEnvironment,
+		UserAccessPolicies: portainer.UserAccessPolicies{
+			granted.ID:  portainer.AccessPolicy{},
+			outsider.ID: portainer.AccessPolicy{},
+		},
+	}
+	registry := &portainer.Registry{
+		ID:             1,
+		Type:           portainer.DockerHubRegistry,
+		Authentication: true,
+		Username:       "hub-user",
+		Password:       "hub-password",
+		RegistryAccesses: portainer.RegistryAccesses{
+			endpoint.ID: portainer.RegistryAccessPolicies{
+				UserAccessPolicies: portainer.UserAccessPolicies{granted.ID: portainer.AccessPolicy{}},
+			},
+		},
+	}
+
+	_, ds := datastore.MustNewTestStore(t, false, false)
+	require.NoError(t, ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		require.NoError(t, tx.User().Create(&granted))
+		require.NoError(t, tx.User().Create(&outsider))
+		require.NoError(t, tx.Endpoint().Create(endpoint))
+
+		return tx.Registry().Create(registry)
+	}))
+
+	tests := []struct {
+		name          string
+		user          portainer.User
+		wantForwarded bool
+	}{
+		{name: "a user granted the registry reaches the agent", user: granted, wantForwarded: true},
+		{name: "a user without access to the registry is denied", user: outsider},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			var forwarded atomic.Bool
+			agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded.Store(true)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer agent.Close()
+
+			transport := &Transport{
+				endpoint:         endpoint,
+				dataStore:        ds,
+				signatureService: sigtest.NewSignatureService(t),
+				HTTPTransport:    &http.Transport{},
+			}
+
+			request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s/v2/dockerhub/%d", agent.URL, registry.ID), nil)
+			request = request.WithContext(security.StoreTokenData(request, &portainer.TokenData{
+				ID:       test.user.ID,
+				Username: test.user.Username,
+				Role:     test.user.Role,
+			}))
+
+			resp, err := transport.proxyDockerRequest(request, false)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			require.Equal(t, test.wantForwarded, forwarded.Load())
+			if !test.wantForwarded {
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			}
+		})
+	}
+}
