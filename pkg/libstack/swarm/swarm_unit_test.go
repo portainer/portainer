@@ -1103,6 +1103,44 @@ secrets:
 			},
 		},
 		{
+			name: "privileged service returns error instead of silently dropping the flag",
+			composeFiles: map[string]string{
+				"privileged.yml": `version: '3'
+services:
+  runner:
+    image: gitea/runner:latest-dind
+    privileged: true`,
+			},
+			workingDir:  dir,
+			expectedErr: "service runner: privileged mode is not supported for swarm services",
+		},
+		{
+			name: "privileged false is accepted",
+			composeFiles: map[string]string{
+				"unprivileged.yml": `version: '3'
+services:
+  web:
+    image: nginx:latest
+    privileged: false`,
+			},
+			workingDir: dir,
+			expectedCfg: &composetypes.Config{
+				Filename: dir + "/unprivileged.yml",
+				Version:  "3.13",
+				Services: composetypes.Services{
+					composetypes.ServiceConfig{
+						Name:        "web",
+						Environment: composetypes.MappingWithEquals{},
+						Image:       "nginx:latest",
+					},
+				},
+				Networks: map[string]composetypes.NetworkConfig{},
+				Volumes:  map[string]composetypes.VolumeConfig{},
+				Secrets:  map[string]composetypes.SecretConfig{},
+				Configs:  map[string]composetypes.ConfigObjConfig{},
+			},
+		},
+		{
 			name: "no services in compose file",
 			composeFiles: map[string]string{
 				"docker-compose.yaml": `version: "3"`,

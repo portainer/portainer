@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -701,7 +702,25 @@ func getConfig(filePaths []string, workingDir string, env []string) (*composetyp
 		return nil, fmt.Errorf("failed to parse compose file: %w", err)
 	}
 
-	if unsupported := composeloader.GetUnsupportedProperties(dicts...); len(unsupported) > 0 {
+	// Docker Swarm services have no privileged mode: the Engine API
+	// ContainerSpec has no privileged field and `docker service create` has
+	// no --privileged flag, so convert.Services cannot map the compose
+	// property anywhere. Reject it explicitly instead of silently dropping
+	// it and letting the workload crash-loop undebuggably. Access control is
+	// unaffected: stack validation already rejects privileged for regular
+	// users unless AllowPrivilegedModeForRegularUsers is set, and this check
+	// only turns a silent no-op into a visible error for everyone else.
+	for _, svc := range config.Services {
+		if svc.Privileged {
+			return nil, fmt.Errorf("service %s: privileged mode is not supported for swarm services; grant specific capabilities with cap_add instead", svc.Name)
+		}
+	}
+
+	// privileged: false is a no-op, so don't report it as unsupported.
+	unsupported := slices.DeleteFunc(composeloader.GetUnsupportedProperties(dicts...), func(property string) bool {
+		return property == "privileged"
+	})
+	if len(unsupported) > 0 {
 		log.Warn().Strs("properties", unsupported).Msg("ignoring unsupported compose properties")
 	}
 
