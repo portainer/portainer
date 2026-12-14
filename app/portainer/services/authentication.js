@@ -1,4 +1,5 @@
 import { hasAuthorizations as useUserHasAuthorization } from '@/react/hooks/useUser';
+import { clearLoginMethod, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
 import { getCurrentUser } from '../users/queries/useLoadCurrentUser';
 import * as userHelpers from '../users/user.helpers';
 import { clear as clearSessionStorage } from './session-storage';
@@ -59,6 +60,7 @@ angular.module('portainer.app').factory('Authentication', [
       StateManager.clean();
       EndpointProvider.clean();
       LocalStorage.cleanAuthData();
+      clearLoginMethod();
       LocalStorage.storeLoginStateUUID('');
       tryAutoLoginExtension();
       cleanUserData();
@@ -74,6 +76,7 @@ angular.module('portainer.app').factory('Authentication', [
 
     async function OAuthLoginAsync(code) {
       await OAuth.validate({ code: code }).$promise;
+      setLoginMethod(LoginMethod.OAuth);
       await loadUserData();
     }
 
@@ -83,6 +86,7 @@ angular.module('portainer.app').factory('Authentication', [
 
     async function loginAsync(username, password) {
       await Auth.login({ username: username, password: password }).$promise;
+      setLoginMethod(LoginMethod.Password);
       await loadUserData();
     }
 
