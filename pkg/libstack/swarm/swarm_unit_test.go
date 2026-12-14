@@ -1333,6 +1333,30 @@ func Test_getServiceStatus_TaskCounts(t *testing.T) {
 			expectedStatus: libstack.StatusRunning,
 		},
 		{
+			name:           "a global service whose placement constraints match no node has no tasks, so the service is running",
+			mode:           &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0},
+			expectedStatus: libstack.StatusRunning,
+		},
+		{
+			name:          "a global service's only node was drained and its task is still stopping, so the service is running",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 1, DesiredTasks: 0},
+			tasks: []swarm.Task{
+				{ServiceID: "web", NodeID: "node-1", DesiredState: swarm.TaskStateShutdown, Status: swarm.TaskStatus{State: swarm.TaskStateRunning}},
+			},
+			expectedStatus: libstack.StatusRunning,
+		},
+		{
+			name:          "a global service's only node was drained and its task has stopped, so the service is running",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0},
+			tasks: []swarm.Task{
+				{ServiceID: "web", NodeID: "node-1", DesiredState: swarm.TaskStateShutdown, Status: swarm.TaskStatus{State: swarm.TaskStateShutdown}},
+			},
+			expectedStatus: libstack.StatusRunning,
+		},
+		{
 			name:           "1 of 2 replicas running, so the service is still starting",
 			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 1, DesiredTasks: 2},
 			expectedStatus: libstack.StatusStarting,
@@ -1488,9 +1512,11 @@ func Test_getServiceStatus_GlobalOneShotService(t *testing.T) {
 
 	now := time.Now()
 
+	// Swarm wants no task of a global one-shot service running once they have all
+	// exited, so it reports 0 desired tasks.
 	runServiceStatusTests(t, []serviceStatusTest{
 		{
-			name:          "a global service exited successfully on 1 node and its task on another node has not started yet, so the service is still starting",
+			name:          "a global service's task on node-1 exited successfully and its task on node-2 has not started yet, so the service is still starting",
 			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
 			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
 			tasks: []swarm.Task{
@@ -1498,6 +1524,38 @@ func Test_getServiceStatus_GlobalOneShotService(t *testing.T) {
 				oneShotTask(now, 0, "node-2", swarm.TaskStatePending, time.Minute),
 			},
 			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:          "a global service exited successfully on both nodes, so the service is completed",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0},
+			tasks: []swarm.Task{
+				oneShotTask(now, 0, "node-1", swarm.TaskStateComplete, time.Minute),
+				oneShotTask(now, 0, "node-2", swarm.TaskStateComplete, 0),
+			},
+			expectedStatus: libstack.StatusCompleted,
+		},
+		{
+			name:          "a global service's task on node-1 exited successfully and node-2 was drained before its task finished, so the service is completed",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0},
+			tasks: []swarm.Task{
+				oneShotTask(now, 0, "node-1", swarm.TaskStateComplete, 0),
+				oneShotTask(now, 0, "node-2", swarm.TaskStateShutdown, 0),
+			},
+			expectedStatus: libstack.StatusCompleted,
+		},
+		{
+			name:          "a global service's task on node-1 failed and its task on node-2 exited successfully, so the service is in error with the failure as the reason",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0},
+			tasks: []swarm.Task{
+				oneShotTask(now, 0, "node-1", swarm.TaskStateFailed, time.Minute),
+				oneShotTask(now, 0, "node-2", swarm.TaskStateComplete, 0),
+			},
+			newFailure:     &swarm.Task{Status: swarm.TaskStatus{State: swarm.TaskStateFailed, Err: newFailureMessage}},
+			expectedStatus: libstack.StatusError,
+			expectedErrMsg: newFailureMessage,
 		},
 	})
 }
@@ -1526,6 +1584,27 @@ func Test_getServiceStatus_ReplicatedJob(t *testing.T) {
 				jobTask(now, 0, "node-1", 2*time.Minute),
 				jobTask(now, 1, "node-1", time.Minute),
 				jobTask(now, 2, "node-1", 0),
+			},
+			expectedStatus: libstack.StatusCompleted,
+		},
+	})
+}
+
+func Test_getServiceStatus_GlobalJob(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	// Swarm counts the desired tasks of a global job from its tasks that have not
+	// completed yet, so it reports 0 once they all have.
+	runServiceStatusTests(t, []serviceStatusTest{
+		{
+			name:          "a global job exited successfully on both nodes, so the service is completed",
+			mode:          &swarm.ServiceMode{GlobalJob: &swarm.GlobalJob{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 0, CompletedTasks: 2},
+			tasks: []swarm.Task{
+				jobTask(now, 0, "node-1", time.Minute),
+				jobTask(now, 0, "node-2", 0),
 			},
 			expectedStatus: libstack.StatusCompleted,
 		},
