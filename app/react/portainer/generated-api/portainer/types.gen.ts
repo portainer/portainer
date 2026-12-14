@@ -3611,6 +3611,10 @@ export type PortainerStackDeploymentInfo = {
    */
   FileVersion?: number;
   /**
+   * HelmConfig is the Helm configuration used for deploying the stack
+   */
+  HelmConfig?: PortainerHelmConfig;
+  /**
    * ReferenceName is the git reference (branch/tag) used for deploying the stack
    */
   ReferenceName?: string;

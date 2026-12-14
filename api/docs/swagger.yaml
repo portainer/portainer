@@ -4917,6 +4917,10 @@ definitions:
         description: FileVersion is the version of the stack file, used to detect
           changes
         type: integer
+      HelmConfig:
+        allOf:
+        - $ref: '#/definitions/portainer.HelmConfig'
+        description: HelmConfig is the Helm configuration used for deploying the stack
       ReferenceName:
         description: ReferenceName is the git reference (branch/tag) used for deploying
           the stack

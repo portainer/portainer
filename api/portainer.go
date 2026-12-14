@@ -329,6 +329,8 @@ type (
 		AdditionalFiles []string `json:"AdditionalFiles,omitempty"`
 		// SourceID is the Source used for deploying the stack
 		SourceID SourceID `json:"SourceID,omitempty"`
+		// HelmConfig is the Helm configuration used for deploying the stack
+		HelmConfig *HelmConfig `json:"HelmConfig,omitempty"`
 	}
 
 	// EdgeStack represents an edge stack
