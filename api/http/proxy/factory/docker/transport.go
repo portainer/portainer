@@ -492,6 +492,9 @@ func (transport *Transport) proxyNetworkRequest(request *http.Request, unversion
 
 	case "/networks":
 		return transport.rewriteOperation(request, transport.networkListOperation)
+
+	case "/networks/prune":
+		return transport.administratorOperation(request)
 	}
 
 	// Assume /networks/{id} or /networks/{id}/{action}, where {id} may contain slashes

@@ -332,6 +332,8 @@ func TestTransport_proxyNetworkRequest(t *testing.T) {
 
 		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl("16e37c629e88694663791dc738fd37affb908d7b85ce00a20680675d10554fd4", portainer.NetworkResourceControl, std1.ID)))
 		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl("mycontainerid", portainer.ContainerResourceControl, std1.ID)))
+		// std1 owns a network named "prune", which must not grant access to the prune endpoint
+		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl("prune", portainer.NetworkResourceControl, std1.ID)))
 
 		return nil
 	}))
@@ -541,20 +543,18 @@ func TestTransport_proxyNetworkRequest(t *testing.T) {
 
 	{
 		r, err := test(http.MethodPost, "/networks/prune", std1Token)
-		require.Error(t, err)
-		require.Nil(t, r)
-		if r != nil {
-			require.NoError(t, r.Body.Close())
-		}
+		require.NoError(t, err)
+		require.NotNil(t, r)
+		require.Equal(t, http.StatusForbidden, r.StatusCode)
+		require.NoError(t, r.Body.Close())
 	}
 
 	{
 		r, err := test(http.MethodPost, "/networks/prune", std2Token)
-		require.Error(t, err)
-		require.Nil(t, r)
-		if r != nil {
-			require.NoError(t, r.Body.Close())
-		}
+		require.NoError(t, err)
+		require.NotNil(t, r)
+		require.Equal(t, http.StatusForbidden, r.StatusCode)
+		require.NoError(t, r.Body.Close())
 	}
 }
 
