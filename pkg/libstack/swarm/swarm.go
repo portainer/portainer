@@ -981,14 +981,20 @@ func waitForStatus(
 			serviceStatuses = append(serviceStatuses, svcStatus)
 		}
 
-		if aggregateStatus(serviceStatuses) == status {
+		stackStatus := aggregateStatus(serviceStatuses)
+		if stackStatus == status {
 			return libstack.WaitResult{Status: status}
+		}
+
+		// A stack whose services have all run to completion will never be running.
+		if status == libstack.StatusRunning && stackStatus == libstack.StatusCompleted {
+			return libstack.WaitResult{Status: libstack.StatusCompleted}
 		}
 
 		log.Debug().
 			Str("project_name", projectName).
 			Str("required_status", string(status)).
-			Str("status", string(aggregateStatus(serviceStatuses))).
+			Str("status", string(stackStatus)).
 			Msg("waiting for status")
 	}
 }
@@ -1010,10 +1016,12 @@ func aggregateStatus(statuses []libstack.Status) libstack.Status {
 
 // getServiceStatus decides the status of one service:
 //   - Running when enough tasks are running
+//   - Completed when no task is running and the latest task of every replica exited
+//     successfully and will not be restarted, as for a job or a service with restart_policy none
 //   - Error when not enough tasks are running and newFailure is set
 //   - Starting otherwise
 //
-// tasks are the stack's tasks. They are only used when svc.ServiceStatus is not set.
+// tasks are the stack's tasks.
 func getServiceStatus(svc swarm.Service, tasks []swarm.Task, newFailure *swarm.Task) (libstack.Status, string) {
 	// Fallback for Docker engines older than 20.10, which do not return
 	// ServiceStatus: compute the same counts from the task list.
@@ -1030,11 +1038,72 @@ func getServiceStatus(svc swarm.Service, tasks []swarm.Task, newFailure *swarm.T
 		return libstack.StatusRunning, ""
 	}
 
+	if serviceStatus.RunningTasks == 0 && hasCompleted(svc, serviceStatus, tasks) {
+		return libstack.StatusCompleted, ""
+	}
+
 	if newFailure != nil {
 		return libstack.StatusError, newFailure.Status.Err
 	}
 
 	return libstack.StatusStarting, ""
+}
+
+// replica identifies a replica of a service: its node for a global service, which has no
+// slots, or its slot otherwise.
+type replica struct {
+	slot   int
+	nodeID string
+}
+
+func replicaOf(svc swarm.Service, task swarm.Task) replica {
+	if svc.Spec.Mode.Global != nil || svc.Spec.Mode.GlobalJob != nil {
+		return replica{nodeID: task.NodeID}
+	}
+
+	return replica{slot: task.Slot}
+}
+
+// hasCompleted reports whether the latest task of each of the desired replicas has
+// finished. A replica without a task yet is not finished.
+func hasCompleted(svc swarm.Service, serviceStatus *swarm.ServiceStatus, tasks []swarm.Task) bool {
+	// A replicated job runs at most MaxConcurrent tasks at a time, so between batches every
+	// task it has created can be finished while more runs are still to come. CompletedTasks
+	// only counts the tasks of the job's current run.
+	job := svc.Spec.Mode.ReplicatedJob
+	if job != nil && job.TotalCompletions != nil && serviceStatus.CompletedTasks < *job.TotalCompletions {
+		return false
+	}
+
+	latest := make(map[replica]swarm.Task)
+
+	for _, task := range tasks {
+		if task.ServiceID != svc.ID {
+			continue
+		}
+
+		r := replicaOf(svc, task)
+		if previous, found := latest[r]; found && !task.CreatedAt.After(previous.CreatedAt) {
+			continue
+		}
+
+		latest[r] = task
+	}
+
+	if len(latest) == 0 || uint64(len(latest)) < serviceStatus.DesiredTasks {
+		return false
+	}
+
+	// A task is finished only when Swarm no longer wants it running. If Swarm still wants a
+	// complete task running, it means Swarm has not yet decided whether to restart the task,
+	// so the service has not completed yet.
+	for _, task := range latest {
+		if task.Status.State != swarm.TaskStateComplete || task.DesiredState == swarm.TaskStateRunning {
+			return false
+		}
+	}
+
+	return true
 }
 
 // serviceStatusFromTasks counts the running and desired tasks of a service from its

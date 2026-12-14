@@ -1273,6 +1273,7 @@ func Test_deployServices_forceRecreate(t *testing.T) {
 
 type serviceStatusTest struct {
 	name           string
+	mode           *swarm.ServiceMode // a service with 2 replicas when not set
 	serviceStatus  *swarm.ServiceStatus
 	tasks          []swarm.Task
 	newFailure     *swarm.Task
@@ -1288,11 +1289,16 @@ func runServiceStatusTests(t *testing.T, tests []serviceStatusTest) {
 			t.Parallel()
 
 			replicas := uint64(2)
+			mode := swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &replicas}}
+			if tt.mode != nil {
+				mode = *tt.mode
+			}
+
 			svc := swarm.Service{
 				ID: "web",
 				Spec: swarm.ServiceSpec{
 					Annotations: swarm.Annotations{Name: "mystack_web"},
-					Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &replicas}},
+					Mode:        mode,
 				},
 				ServiceStatus: tt.serviceStatus,
 			}
@@ -1368,6 +1374,160 @@ func Test_getServiceStatus_NewFailure(t *testing.T) {
 			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 1, DesiredTasks: 1},
 			newFailure:     &swarm.Task{Status: swarm.TaskStatus{State: swarm.TaskStateFailed, Err: newFailureMessage}},
 			expectedStatus: libstack.StatusRunning,
+		},
+	})
+}
+
+// oneShotTask is a task of a one-shot service (restart_policy: none). Swarm sets its
+// desired state to shutdown once it ends.
+func oneShotTask(now time.Time, slot int, nodeID string, state swarm.TaskState, age time.Duration) swarm.Task {
+	desiredState := swarm.TaskStateRunning
+	if isTerminalState(state) {
+		desiredState = swarm.TaskStateShutdown
+	}
+
+	return swarm.Task{
+		ServiceID:    "web",
+		Meta:         swarm.Meta{CreatedAt: now.Add(-age)},
+		Slot:         slot,
+		NodeID:       nodeID,
+		DesiredState: desiredState,
+		Status:       swarm.TaskStatus{State: state},
+	}
+}
+
+// jobTask is a task of a job that exited successfully: Swarm sets its desired state to complete.
+func jobTask(now time.Time, slot int, nodeID string, age time.Duration) swarm.Task {
+	return swarm.Task{
+		ServiceID:    "web",
+		Meta:         swarm.Meta{CreatedAt: now.Add(-age)},
+		Slot:         slot,
+		NodeID:       nodeID,
+		DesiredState: swarm.TaskStateComplete,
+		Status:       swarm.TaskStatus{State: swarm.TaskStateComplete},
+	}
+}
+
+func Test_getServiceStatus_OneShotService(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	failure := &swarm.Task{Status: swarm.TaskStatus{State: swarm.TaskStateFailed, Err: newFailureMessage}}
+
+	runServiceStatusTests(t, []serviceStatusTest{
+		{
+			name:           "the only task of a restart_policy none service exited successfully, so the service is completed",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateComplete, 0)},
+			expectedStatus: libstack.StatusCompleted,
+		},
+		{
+			name:           "a task failed and the retry exited successfully on another node, so the service is completed",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "node-1", swarm.TaskStateFailed, time.Minute), oneShotTask(now, 1, "node-2", swarm.TaskStateComplete, 0)},
+			newFailure:     failure,
+			expectedStatus: libstack.StatusCompleted,
+		},
+		{
+			name:          "a task exited successfully but Swarm has not handled the exit yet and may restart it, so the service is still starting",
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks: []swarm.Task{{
+				ServiceID:    "web",
+				Slot:         1,
+				DesiredState: swarm.TaskStateRunning,
+				Status:       swarm.TaskStatus{State: swarm.TaskStateComplete},
+			}},
+			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:           "Swarm wants 2 replicas but has only created a task for 1, which exited successfully, so the service is still starting",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 2},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateComplete, 0)},
+			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:           "a task exited successfully but Swarm created a newer one to restart or update the service, so the service is still starting",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateComplete, time.Minute), oneShotTask(now, 1, "", swarm.TaskStatePending, 0)},
+			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:           "a task exited successfully before the deploy and the newer task failed, so the service is in error with the failure as the reason",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateComplete, time.Minute), oneShotTask(now, 1, "", swarm.TaskStateFailed, 0)},
+			newFailure:     failure,
+			expectedStatus: libstack.StatusError,
+			expectedErrMsg: newFailureMessage,
+		},
+		{
+			name:           "1 of 2 replicas exited successfully and the other is still running, so the service is still starting",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 1, DesiredTasks: 2},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateRunning, time.Minute), oneShotTask(now, 2, "", swarm.TaskStateComplete, 0)},
+			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:           "both replicas exited successfully, so the service is completed",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 2},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateComplete, time.Minute), oneShotTask(now, 2, "", swarm.TaskStateComplete, 0)},
+			expectedStatus: libstack.StatusCompleted,
+		},
+		{
+			name:           "1 replica failed and the other exited successfully later, so the service is in error with the failure as the reason",
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 2},
+			tasks:          []swarm.Task{oneShotTask(now, 1, "", swarm.TaskStateFailed, time.Minute), oneShotTask(now, 2, "", swarm.TaskStateComplete, 0)},
+			newFailure:     failure,
+			expectedStatus: libstack.StatusError,
+			expectedErrMsg: newFailureMessage,
+		},
+	})
+}
+
+func Test_getServiceStatus_GlobalOneShotService(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+
+	runServiceStatusTests(t, []serviceStatusTest{
+		{
+			name:          "a global service exited successfully on 1 node and its task on another node has not started yet, so the service is still starting",
+			mode:          &swarm.ServiceMode{Global: &swarm.GlobalService{}},
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			tasks: []swarm.Task{
+				oneShotTask(now, 0, "node-1", swarm.TaskStateComplete, 0),
+				oneShotTask(now, 0, "node-2", swarm.TaskStatePending, time.Minute),
+			},
+			expectedStatus: libstack.StatusStarting,
+		},
+	})
+}
+
+func Test_getServiceStatus_ReplicatedJob(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	totalCompletions, maxConcurrent := uint64(3), uint64(1)
+	mode := &swarm.ServiceMode{ReplicatedJob: &swarm.ReplicatedJob{TotalCompletions: &totalCompletions, MaxConcurrent: &maxConcurrent}}
+
+	// Swarm reports a replicated job's MaxConcurrent as its desired tasks.
+	runServiceStatusTests(t, []serviceStatusTest{
+		{
+			name:           "a job that runs 3 tasks, 1 at a time has finished its first task and Swarm has not created the next one yet, so the service is still starting",
+			mode:           mode,
+			serviceStatus:  &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1, CompletedTasks: 1},
+			tasks:          []swarm.Task{jobTask(now, 0, "node-1", 0)},
+			expectedStatus: libstack.StatusStarting,
+		},
+		{
+			name:          "a job that runs 3 tasks, 1 at a time has finished all 3, so the service is completed",
+			mode:          mode,
+			serviceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1, CompletedTasks: 3},
+			tasks: []swarm.Task{
+				jobTask(now, 0, "node-1", 2*time.Minute),
+				jobTask(now, 1, "node-1", time.Minute),
+				jobTask(now, 2, "node-1", 0),
+			},
+			expectedStatus: libstack.StatusCompleted,
 		},
 	})
 }
@@ -1497,5 +1657,38 @@ func Test_waitForStatus_ReportsTaskThatFailsAfterDeployBeforeStatusCheck(t *test
 		result := waitForStatus(ctx, apiClient, "mystack", libstack.StatusRunning, failedBeforeDeploy)
 
 		require.Equal(t, libstack.WaitResult{Status: libstack.StatusError, ErrorMsg: newFailureMessage}, result)
+	})
+}
+
+func Test_waitForStatus_ReturnsCompletedWhenEveryServiceHasCompleted(t *testing.T) {
+	t.Parallel()
+
+	const serviceID = "svc-id-oneshot"
+
+	apiClient := &mockAPIClient{
+		taskListFn: func(context.Context, swarm.TaskListOptions) ([]swarm.Task, error) {
+			// A one-shot service (restart_policy: none) whose task exited: Swarm sets the task's desired
+			// state to shutdown because it will not restart it.
+			return []swarm.Task{{
+				ServiceID:    serviceID,
+				DesiredState: swarm.TaskStateShutdown,
+				Status:       swarm.TaskStatus{State: swarm.TaskStateComplete},
+			}}, nil
+		},
+		serviceListFn: func(context.Context, swarm.ServiceListOptions) ([]swarm.Service, error) {
+			return []swarm.Service{{
+				ID:            serviceID,
+				ServiceStatus: &swarm.ServiceStatus{RunningTasks: 0, DesiredTasks: 1},
+			}}, nil
+		},
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		result := waitForStatus(ctx, apiClient, "mystack", libstack.StatusRunning, nil)
+
+		require.Equal(t, libstack.WaitResult{Status: libstack.StatusCompleted}, result)
 	})
 }
