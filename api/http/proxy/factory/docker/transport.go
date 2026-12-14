@@ -98,6 +98,7 @@ func (transport *Transport) RoundTrip(request *http.Request) (*http.Response, er
 var prefixProxyFuncMap = map[string]func(*Transport, *http.Request, string) (*http.Response, error){
 	"browse":     (*Transport).proxyAgentBrowseRequest,
 	"build":      (*Transport).proxyBuildRequest,
+	"commit":     (*Transport).proxyCommitRequest,
 	"configs":    (*Transport).proxyConfigRequest,
 	"containers": (*Transport).proxyContainerRequest,
 	"exec":       (*Transport).proxyExecRequest,
@@ -354,6 +355,15 @@ func (transport *Transport) proxyContainerRequest(request *http.Request, unversi
 
 		return transport.restrictedResourceOperation(request, containerID, containerID, portainer.ContainerResourceControl, false)
 	}
+}
+
+func (transport *Transport) proxyCommitRequest(request *http.Request, _ string) (*http.Response, error) {
+	containerIDs := request.URL.Query()["container"]
+	if len(containerIDs) != 1 || containerIDs[0] == "" {
+		return utils.WriteAccessDeniedResponse()
+	}
+
+	return transport.restrictedResourceOperation(request, containerIDs[0], containerIDs[0], portainer.ContainerResourceControl, false)
 }
 
 func (transport *Transport) proxyExecRequest(request *http.Request, unversionedPath string) (*http.Response, error) {

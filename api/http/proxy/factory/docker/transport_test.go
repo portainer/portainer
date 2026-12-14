@@ -927,6 +927,76 @@ func TestTransport_proxyContainerRequest(t *testing.T) {
 	require.NoError(t, r.Body.Close())
 }
 
+func TestTransport_proxyCommitRequest(t *testing.T) {
+	t.Parallel()
+
+	const containerID = "1111"
+
+	admin := portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+	std1 := portainer.User{ID: 2, Username: "std1", Role: portainer.StandardUserRole}
+	std2 := portainer.User{ID: 3, Username: "std2", Role: portainer.StandardUserRole}
+
+	_, ds := datastore.MustNewTestStore(t, true, false)
+
+	err := ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		require.NoError(t, tx.User().Create(&admin))
+		require.NoError(t, tx.User().Create(&std1))
+		require.NoError(t, tx.User().Create(&std2))
+		require.NoError(t, tx.Endpoint().Create(&portainer.Endpoint{
+			ID: 1, Name: "env",
+			UserAccessPolicies: portainer.UserAccessPolicies{
+				std1.ID: portainer.AccessPolicy{RoleID: 1},
+				std2.ID: portainer.AccessPolicy{RoleID: 1},
+			},
+		}))
+		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl(containerID, portainer.ContainerResourceControl, std1.ID)))
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	srv, version := mockDockerAPIServer(t, RoutesDefinition{
+		{http.MethodPost, "/commit"}: struct{}{},
+	})
+	defer srv.Close()
+
+	transport := &Transport{
+		endpoint:      &portainer.Endpoint{ID: 1, URL: srv.URL},
+		dataStore:     ds,
+		HTTPTransport: &http.Transport{},
+	}
+
+	f := func(query string, user portainer.User, expectedStatus int) {
+		t.Helper()
+
+		req := httptest.NewRequest(http.MethodPost, srv.URL+"/v"+version+"/commit"+query, nil)
+		req = req.WithContext(security.StoreTokenData(req, &portainer.TokenData{ID: user.ID, Username: user.Username, Role: user.Role}))
+
+		r, err := transport.ProxyDockerRequest(req)
+		require.NoError(t, err)
+		require.Equal(t, expectedStatus, r.StatusCode)
+		require.NoError(t, r.Body.Close())
+	}
+
+	// admin can commit any container
+	f("?container="+containerID, admin, http.StatusOK)
+
+	// the owner can commit the container
+	f("?container="+containerID+"&repo=img", std1, http.StatusOK)
+
+	// a user without access cannot commit the container
+	f("?container="+containerID, std2, http.StatusForbidden)
+
+	// a missing container parameter is denied
+	f("", std1, http.StatusForbidden)
+
+	// an empty container parameter is denied
+	f("?container=", std1, http.StatusForbidden)
+
+	// a repeated container parameter is denied
+	f("?container="+containerID+"&container=other", std1, http.StatusForbidden)
+}
+
 // noopReverseTunnelService absorbs the keep-alive an Edge environment sends after
 // a successful request.
 type noopReverseTunnelService struct {
