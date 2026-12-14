@@ -25,6 +25,7 @@ const serviceObjectIdentifier = "ID"
 type partialServiceSpec struct {
 	TaskTemplate struct {
 		ContainerSpec struct {
+			Image          string         `json:"Image"`
 			CapabilityAdd  []string       `json:"CapabilityAdd"`
 			CapabilityDrop []string       `json:"CapabilityDrop"`
 			Sysctls        map[string]any `json:"Sysctls"`
@@ -241,8 +242,13 @@ func (transport *Transport) decorateServiceCreationOperation(request *http.Reque
 		return nil, err
 	}
 
+	image, err := ServiceSpecImage(request)
+	if err != nil {
+		return nil, err
+	}
+
 	if isAdminOrEndpointAdmin {
-		return transport.replaceRegistryAuthenticationHeader(request)
+		return transport.replaceRegistryAuthenticationHeader(request, image)
 	}
 
 	securitySettings, err := transport.fetchEndpointSecuritySettings()
@@ -266,7 +272,7 @@ func (transport *Transport) decorateServiceCreationOperation(request *http.Reque
 		}, err
 	}
 
-	return transport.replaceRegistryAuthenticationHeader(request)
+	return transport.replaceRegistryAuthenticationHeader(request, image)
 }
 
 func (transport *Transport) decorateServiceUpdateOperation(request *http.Request, serviceID string) (*http.Response, error) {
@@ -275,8 +281,13 @@ func (transport *Transport) decorateServiceUpdateOperation(request *http.Request
 		return nil, err
 	}
 
+	image, err := ServiceSpecImage(request)
+	if err != nil {
+		return nil, err
+	}
+
 	if isAdminOrEndpointAdmin {
-		if err := transport.decorateRegistryAuthenticationHeader(request); err != nil {
+		if err := transport.decorateRegistryAuthenticationHeader(request, image); err != nil {
 			return nil, err
 		}
 
@@ -304,7 +315,7 @@ func (transport *Transport) decorateServiceUpdateOperation(request *http.Request
 		}, err
 	}
 
-	if err := transport.decorateRegistryAuthenticationHeader(request); err != nil {
+	if err := transport.decorateRegistryAuthenticationHeader(request, image); err != nil {
 		return nil, err
 	}
 

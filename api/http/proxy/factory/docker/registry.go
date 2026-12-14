@@ -1,10 +1,19 @@
 package docker
 
 import (
+	"bytes"
+	"io"
+	"net/http"
+	"strings"
+
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/registryutils"
+	"github.com/portainer/portainer/api/logs"
+
+	"github.com/distribution/reference"
+	"github.com/segmentio/encoding/json"
 )
 
 type (
@@ -30,6 +39,7 @@ type (
 func createRegistryAuthenticationHeader(
 	dataStore dataservices.DataStore,
 	registryID portainer.RegistryID,
+	image string,
 	accessContext *registryAccessContext,
 ) (authenticationHeader registryAuthenticationHeader, err error) {
 	if registryID == 0 { // dockerhub (anonymous)
@@ -51,7 +61,7 @@ func createRegistryAuthenticationHeader(
 		}
 	}
 
-	if matchingRegistry == nil {
+	if matchingRegistry == nil || !ImageMatchesRegistryURL(image, matchingRegistry.URL) {
 		return
 	}
 
@@ -64,4 +74,41 @@ func createRegistryAuthenticationHeader(
 	authenticationHeader.Password = matchingRegistry.Password
 
 	return
+}
+
+func ImageMatchesRegistryURL(image, registryURL string) bool {
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return false
+	}
+
+	registryURL = strings.TrimPrefix(registryURL, "https://")
+	registryURL = strings.TrimPrefix(registryURL, "http://")
+	registryHost, registryPath, _ := strings.Cut(strings.Trim(registryURL, "/"), "/")
+
+	if !strings.EqualFold(reference.Domain(named), registryHost) {
+		return false
+	}
+
+	imagePath := reference.Path(named)
+
+	return registryPath == "" || imagePath == registryPath || strings.HasPrefix(imagePath, registryPath+"/")
+}
+
+func ServiceSpecImage(request *http.Request) (string, error) {
+	defer logs.CloseAndLogErr(request.Body)
+
+	body, err := io.ReadAll(request.Body)
+	if err != nil {
+		return "", err
+	}
+
+	request.Body = io.NopCloser(bytes.NewReader(body))
+
+	var spec partialServiceSpec
+	if err := json.Unmarshal(body, &spec); err != nil {
+		return "", err
+	}
+
+	return spec.TaskTemplate.ContainerSpec.Image, nil
 }

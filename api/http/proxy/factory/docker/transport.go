@@ -441,10 +441,6 @@ func (transport *Transport) proxyServiceRequest(request *http.Request, unversion
 				return transport.decorateServiceUpdateOperation(request, serviceID)
 			}
 
-			if err := transport.decorateRegistryAuthenticationHeader(request); err != nil {
-				return nil, err
-			}
-
 			return transport.restrictedResourceOperation(request, serviceID, serviceID, portainer.ServiceResourceControl, false)
 		} else if match, _ := path.Match("/services/*", requestPath); match {
 			// Handle /services/{id} requests
@@ -665,27 +661,29 @@ func (transport *Transport) proxyImageRequest(request *http.Request, unversioned
 
 	switch requestPath {
 	case "/images/create":
-		return transport.replaceRegistryAuthenticationHeader(request)
+		return transport.replaceRegistryAuthenticationHeader(request, request.URL.Query().Get("fromImage"))
 	case "/images/prune":
 		return transport.administratorOperation(request)
 	default:
 		if path.Base(requestPath) == "push" && request.Method == http.MethodPost {
-			return transport.replaceRegistryAuthenticationHeader(request)
+			image := strings.TrimSuffix(strings.TrimPrefix(requestPath, "/images/"), "/push")
+
+			return transport.replaceRegistryAuthenticationHeader(request, image)
 		}
 
 		return transport.executeDockerRequest(request)
 	}
 }
 
-func (transport *Transport) replaceRegistryAuthenticationHeader(request *http.Request) (*http.Response, error) {
-	if err := transport.decorateRegistryAuthenticationHeader(request); err != nil {
+func (transport *Transport) replaceRegistryAuthenticationHeader(request *http.Request, image string) (*http.Response, error) {
+	if err := transport.decorateRegistryAuthenticationHeader(request, image); err != nil {
 		return nil, err
 	}
 
 	return transport.decorateGenericResourceCreationOperation(request, serviceObjectIdentifier, portainer.ServiceResourceControl)
 }
 
-func (transport *Transport) decorateRegistryAuthenticationHeader(request *http.Request) error {
+func (transport *Transport) decorateRegistryAuthenticationHeader(request *http.Request, image string) error {
 	accessContext, err := transport.createRegistryAccessContext(request)
 	if err != nil {
 		return err
@@ -721,7 +719,7 @@ func (transport *Transport) decorateRegistryAuthenticationHeader(request *http.R
 		return nil
 	}
 
-	authenticationHeader, err := createRegistryAuthenticationHeader(transport.dataStore, *originalHeaderData.RegistryId, accessContext)
+	authenticationHeader, err := createRegistryAuthenticationHeader(transport.dataStore, *originalHeaderData.RegistryId, image, accessContext)
 	if err != nil {
 		return err
 	}
