@@ -4,6 +4,7 @@ package response
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -57,4 +58,34 @@ func YAML(rw http.ResponseWriter, data any) *httperror.HandlerError {
 func Empty(rw http.ResponseWriter) *httperror.HandlerError {
 	rw.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func CopyBody(w http.ResponseWriter, res *http.Response) error {
+	var dst io.Writer = w
+	if res.ContentLength == -1 {
+		rc := http.NewResponseController(w)
+		if err := rc.Flush(); err == nil {
+			dst = flushWriter{w: w, rc: rc}
+		} else if !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
+	}
+
+	_, err := io.Copy(dst, res.Body)
+
+	return err
+}
+
+type flushWriter struct {
+	w  io.Writer
+	rc *http.ResponseController
+}
+
+func (f flushWriter) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	if err != nil {
+		return n, err
+	}
+
+	return n, f.rc.Flush()
 }
