@@ -2,11 +2,11 @@ package user
 
 import (
 	"errors"
-	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	dserrors "github.com/portainer/portainer/api/dataservices/errors"
+	"github.com/portainer/portainer/pkg/namefold"
 )
 
 type ServiceTx struct {
@@ -21,7 +21,7 @@ func (service ServiceTx) UserByUsername(username string) (*portainer.User, error
 		BucketName,
 		&portainer.User{},
 		dataservices.FirstFn(&u, func(e portainer.User) bool {
-			return strings.EqualFold(e.Username, username)
+			return namefold.Equal(e.Username, username)
 		}),
 	)
 
@@ -67,7 +67,7 @@ func (service ServiceTx) Create(user *portainer.User) error {
 		BucketName,
 		func(id uint64) (int, any) {
 			user.ID = portainer.UserID(id)
-			user.Username = strings.ToLower(user.Username)
+			user.Username = namefold.ToLower(user.Username)
 
 			return int(user.ID), user
 		},
