@@ -22,7 +22,14 @@ const networkModeDefault = "default"
 
 var ErrNetworkAccessForbidden = errors.New("forbidden to join this network")
 
-var SystemNetworkNames = []string{"bridge", "host", "ingress", "nat", "none"}
+const ingressNetworkName = "ingress"
+
+var systemNetworkDrivers = map[string]string{
+	network.NetworkBridge: "bridge",
+	network.NetworkHost:   "host",
+	network.NetworkNat:    "nat",
+	network.NetworkNone:   "null",
+}
 
 type NetworkAccess struct {
 	EndpointID       portainer.EndpointID
@@ -54,9 +61,19 @@ func LoadNetworkAccess(teamMemberships dataservices.TeamMembershipService, resou
 func needsNetworkAuthorization(name string) bool {
 	return name != "" &&
 		name != networkModeDefault &&
+		name != network.NetworkNone &&
 		!strings.HasPrefix(name, "container:") &&
-		!strings.HasPrefix(name, "service:") &&
-		!slices.Contains(SystemNetworkNames, name)
+		!strings.HasPrefix(name, "service:")
+}
+
+func IsSystemNetwork(name, driver string, ingress bool) bool {
+	if name == ingressNetworkName {
+		return ingress
+	}
+
+	systemDriver, ok := systemNetworkDrivers[name]
+
+	return ok && driver == systemDriver
 }
 
 func ReferencedNetworkNames(candidates []string) []string {
@@ -91,7 +108,7 @@ func (access *NetworkAccess) AuthorizeNetworks(ctx context.Context, dockerClient
 }
 
 func (access *NetworkAccess) canAccess(inspect network.Inspect) bool {
-	if access.Unrestricted || slices.Contains(SystemNetworkNames, inspect.Name) {
+	if access.Unrestricted || IsSystemNetwork(inspect.Name, inspect.Driver, inspect.Ingress) {
 		return true
 	}
 

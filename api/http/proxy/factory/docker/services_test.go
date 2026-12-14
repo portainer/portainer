@@ -869,7 +869,7 @@ func TestDecorateServiceOperation_NetworkResourceControl(t *testing.T) {
 		fx := newServiceCreationFixtures(t)
 		fx.setSecuritySettings(t, permissiveSettings)
 		fx.setNetwork(network.Inspect{ID: "ownernetid", Name: "ownernet"})
-		fx.setNetwork(network.Inspect{ID: "ingressid", Name: "ingress"})
+		fx.setNetwork(network.Inspect{ID: "ingressid", Name: "ingress", Driver: "overlay", Ingress: true})
 
 		if networkOwner != nil {
 			err := fx.ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -957,6 +957,6 @@ func TestCheckServiceBodyRestrictions_NetworkTargets(t *testing.T) {
 	// a network referenced in both places is authorized once
 	f(`{"Networks":[{"Target":"net1"}],"TaskTemplate":{"Networks":[{"Target":"net1"}]}}`, []string{"net1"})
 
-	// the swarm ingress network needs no authorization
-	f(`{"TaskTemplate":{"Networks":[{"Target":"ingress"}]}}`, nil)
+	// a network named ingress is authorized too, a user may have created it on a standalone host
+	f(`{"TaskTemplate":{"Networks":[{"Target":"ingress"}]}}`, []string{"ingress"})
 }

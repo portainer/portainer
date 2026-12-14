@@ -1964,10 +1964,23 @@ services:
   sidecar:
     image: alpine
     network_mode: container:abc123
+`, nil, nil, "")
+
+	// Docker's built-in networks are allowed once inspected
+	f(`
+services:
   local:
     image: alpine
     network_mode: bridge
-`, nil, nil, "")
+`, dockerClient, access, "")
+
+	// a user-created network named like a built-in one is forbidden
+	f(`
+services:
+  web:
+    image: alpine
+    network_mode: nat
+`, dockerClient, access, forbidden)
 
 	// building on another user's network is forbidden
 	f(`

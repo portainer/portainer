@@ -37,6 +37,7 @@ func newContainerCreationFixtures(t *testing.T, extraRoutes RoutesDefinition) *c
 
 	routes := RoutesDefinition{
 		{http.MethodPost, "/containers/create"}: map[string]any{"Id": "abc123", "Warnings": []any{}},
+		{http.MethodGet, "/networks/bridge"}:    network.Inspect{ID: "bridgeid", Name: "bridge", Driver: "bridge"},
 	}
 	maps.Copy(routes, extraRoutes)
 
@@ -313,8 +314,8 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 
 	networkRoutes := func(name, id string) RoutesDefinition {
 		return RoutesDefinition{
-			{http.MethodGet, "/networks/" + name}: network.Inspect{ID: id, Name: name},
-			{http.MethodGet, "/networks/" + id}:   network.Inspect{ID: id, Name: name},
+			{http.MethodGet, "/networks/" + name}: network.Inspect{ID: id, Name: name, Driver: "bridge"},
+			{http.MethodGet, "/networks/" + id}:   network.Inspect{ID: id, Name: name, Driver: "bridge"},
 		}
 	}
 
@@ -377,6 +378,14 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 			"EndpointsConfig": map[string]any{"bridgeid": map[string]any{}},
 		},
 	}, nil, false)
+
+	// joining a user-created network named like a built-in one is forbidden, by name and by ID
+	f(networkRoutes("nat", "natid"), map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "nat"},
+	}, nil, true)
+	f(networkRoutes("nat", "natid"), map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "natid"},
+	}, nil, true)
 
 	// joining a named network with no resource control at all is forbidden
 	f(networkRoutes("ownernet", "ownernetid"), map[string]any{
@@ -461,8 +470,7 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 	f(ownedAndForeign, endpointsConfig("mynet", map[string]any{"networkid": "ownernetid"}), ownMynet, true)
 
 	// keys skipped by the name check are still user-defined to the daemon, so their NetworkID is authorized
-	f(ownedAndForeign, endpointsConfig("ingress", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
-	f(ownedAndForeign, endpointsConfig("nat", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
+	f(ownedAndForeign, endpointsConfig("none", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 	f(ownedAndForeign, endpointsConfig("service:x", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 }
 

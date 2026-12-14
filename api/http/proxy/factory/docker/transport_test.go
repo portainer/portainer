@@ -1242,7 +1242,9 @@ func TestTransport_proxyBuildRequest_NetworkMode(t *testing.T) {
 		{http.MethodPost, "/build"}:              map[string]any{},
 		{http.MethodGet, "/networks/ownernet"}:   network.Inspect{ID: "ownernetid", Name: "ownernet"},
 		{http.MethodGet, "/networks/ownernetid"}: network.Inspect{ID: "ownernetid", Name: "ownernet"},
-		{http.MethodGet, "/networks/hostid"}:     network.Inspect{ID: "hostid", Name: "host"},
+		{http.MethodGet, "/networks/host"}:       network.Inspect{ID: "hostid", Name: "host", Driver: "host"},
+		{http.MethodGet, "/networks/hostid"}:     network.Inspect{ID: "hostid", Name: "host", Driver: "host"},
+		{http.MethodGet, "/networks/nat"}:        network.Inspect{ID: "natid", Name: "nat", Driver: "bridge"},
 	})
 	t.Cleanup(srv.Close)
 
@@ -1275,6 +1277,9 @@ func TestTransport_proxyBuildRequest_NetworkMode(t *testing.T) {
 
 	// referencing Docker's built-in host network by ID needs no authorization either
 	f(std, "?networkmode=hostid", "", "FROM scratch", http.StatusOK)
+
+	// building on a user-created network named like a built-in one is forbidden
+	f(std, "?networkmode=nat", "", "FROM scratch", http.StatusForbidden)
 
 	// building on a network privately owned by another user is forbidden
 	f(std, "?networkmode=ownernet", "", "FROM scratch", http.StatusForbidden)
@@ -1329,8 +1334,8 @@ func TestTransport_proxyNetworkRequest_ConnectionContainer(t *testing.T) {
 
 	routes := RoutesDefinition{}
 	for _, name := range []string{"attackernet", "victimnet", "bridge"} {
-		routes[[2]string{http.MethodGet, "/networks/" + name}] = network.Inspect{ID: name + "id", Name: name}
-		routes[[2]string{http.MethodGet, "/networks/" + name + "id"}] = network.Inspect{ID: name + "id", Name: name}
+		routes[[2]string{http.MethodGet, "/networks/" + name}] = network.Inspect{ID: name + "id", Name: name, Driver: "bridge"}
+		routes[[2]string{http.MethodGet, "/networks/" + name + "id"}] = network.Inspect{ID: name + "id", Name: name, Driver: "bridge"}
 		routes[[2]string{http.MethodPost, "/networks/" + name + "/connect"}] = struct{}{}
 		routes[[2]string{http.MethodPost, "/networks/" + name + "/disconnect"}] = struct{}{}
 	}

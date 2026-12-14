@@ -63,7 +63,11 @@ func newNetworkTestFixtures(t *testing.T) (*client.Client, *NetworkAccess) {
 	t.Helper()
 
 	dockerClient := newNetworkInspectClient(t,
-		network.Inspect{ID: "bridgeid", Name: "bridge"},
+		network.Inspect{ID: "bridgeid", Name: "bridge", Driver: "bridge"},
+		network.Inspect{ID: "hostid", Name: "host", Driver: "host"},
+		network.Inspect{ID: "noneid", Name: "none", Driver: "null"},
+		network.Inspect{ID: "ingressid", Name: "ingress", Driver: "overlay", Ingress: true},
+		network.Inspect{ID: "fakenatid", Name: "nat", Driver: "bridge"},
 		network.Inspect{ID: "ownnetid", Name: "ownnet"},
 		network.Inspect{ID: "othernetid", Name: "othernet"},
 		network.Inspect{ID: "orphannetid", Name: "orphannet"},
@@ -127,8 +131,12 @@ func TestNetworkAccess_AuthorizeNetworks(t *testing.T) {
 	// a network without any resource control is forbidden
 	f(access, []string{"orphannet"}, false, true)
 
-	// Docker's built-in networks are allowed, even when referenced by ID
-	f(access, []string{"bridgeid"}, false, false)
+	// Docker's built-in networks are allowed, by name and by ID
+	f(access, []string{"bridge", "host", "none", "ingress", "bridgeid"}, false, false)
+
+	// a user-created network named like a built-in one is forbidden, by name and by ID
+	f(access, []string{"nat"}, false, true)
+	f(access, []string{"fakenatid"}, false, true)
 
 	// a network shared with one of the user's teams is allowed
 	f(access, []string{"teamnet"}, false, false)
@@ -169,9 +177,49 @@ func TestReferencedNetworkNames(t *testing.T) {
 	// empty and default network modes need no authorization
 	f([]string{"", "default"}, nil)
 
-	// Docker's built-in networks need no authorization
-	f([]string{"bridge", "host", "none", "nat", "ingress"}, nil)
+	// Docker reserves the none network name on every platform, so it needs no authorization
+	f([]string{"none"}, nil)
+
+	// other networks named like Docker's built-in ones still need authorization, a user may have created them
+	f([]string{"bridge", "host", "nat", "ingress"}, []string{"bridge", "host", "nat", "ingress"})
 
 	// another container's or compose service's network namespace is not a network
 	f([]string{"container:abc123", "service:db"}, nil)
+}
+
+func TestIsSystemNetwork(t *testing.T) {
+	t.Parallel()
+
+	f := func(name, driver string, ingress bool, want bool) {
+		t.Helper()
+
+		require.Equal(t, want, IsSystemNetwork(name, driver, ingress))
+	}
+
+	// Docker's built-in networks on Linux
+	f("bridge", "bridge", false, true)
+	f("host", "host", false, true)
+	f("none", "null", false, true)
+
+	// Docker's built-in networks on Windows
+	f("nat", "nat", false, true)
+
+	// the swarm routing mesh
+	f("ingress", "overlay", true, true)
+
+	// a user-created network named nat on Linux
+	f("nat", "bridge", false, false)
+
+	// a user-created network named ingress on a standalone host
+	f("ingress", "bridge", false, false)
+
+	// a user-created overlay named ingress that is not the routing mesh
+	f("ingress", "overlay", false, false)
+
+	// user-created networks named bridge or host on Windows
+	f("bridge", "nat", false, false)
+	f("host", "transparent", false, false)
+
+	// an ordinary network
+	f("mynet", "bridge", false, false)
 }
