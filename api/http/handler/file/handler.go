@@ -42,20 +42,20 @@ func isHTML(acceptContent []string) bool {
 
 func (handler *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if handler.wasInstanceDisabled() {
-		if r.RequestURI == "/" || r.RequestURI == "/index.html" {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			http.Redirect(w, r, "/timeout.html", http.StatusTemporaryRedirect)
 
 			return
 		}
 	} else {
-		if strings.HasPrefix(r.RequestURI, "/timeout.html") {
+		if strings.HasPrefix(r.URL.Path, "/timeout.html") {
 			http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
 
 			return
 		}
 	}
 
-	if r.RequestURI == "/" || strings.HasSuffix(r.RequestURI, ".html") {
+	if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
 		w.Header().Set("Permissions-Policy", strings.Join(permissions, ","))
 	}
 

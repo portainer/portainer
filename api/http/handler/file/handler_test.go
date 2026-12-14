@@ -48,6 +48,7 @@ func TestPermissionsPolicyHeader(t *testing.T) {
 
 	test("/", true)
 	test("/index.html", true)
+	test("/index.html?v=1", true)
 	test("/api", false)
 	test("/an/image.png", false)
 }
@@ -95,4 +96,6 @@ func TestRedirectInstanceDisabled(t *testing.T) {
 
 	test("/")
 	test("/index.html")
+	test("/?v=1")
+	test("/index.html?v=1")
 }

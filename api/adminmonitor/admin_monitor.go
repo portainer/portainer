@@ -105,7 +105,8 @@ func (m *Monitor) WasInstanceDisabled() bool {
 // Otherwise, it will pass through the request to next
 func (m *Monitor) WithRedirect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if m.WasInstanceDisabled() && strings.HasPrefix(r.RequestURI, "/api") && r.RequestURI != "/api/status" && r.RequestURI != "/api/settings/public" {
+		path := r.URL.Path
+		if m.WasInstanceDisabled() && strings.HasPrefix(path, "/api") && path != "/api/status" && path != "/api/settings/public" {
 			w.Header().Set("redirect-reason", RedirectReasonAdminInitTimeout)
 			httperror.WriteError(w, http.StatusSeeOther, "Administrator initialization timeout", nil)
 			return
