@@ -9,6 +9,7 @@ import (
 	"github.com/portainer/portainer/api/http/middlewares"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/kubernetes"
+	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhelm/options"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -108,23 +109,25 @@ func (handler *Handler) getHelmClusterAccess(r *http.Request) (*options.Kubernet
 		return nil, httperror.Unauthorized("Unauthorized", err)
 	}
 
-	sslSettings, err := handler.dataStore.SSLSettings().Settings()
-	if err != nil {
-		return nil, httperror.InternalServerError("Unable to retrieve settings from the database", err)
-	}
+	kubeConfigInternal := handler.kubeClusterAccessService.GetClusterDetails("localhost", endpoint.ID, true)
 
-	hostURL := "localhost"
-	if !sslSettings.SelfSigned {
-		hostURL = r.Host
-	}
-
-	kubeConfigInternal := handler.kubeClusterAccessService.GetClusterDetails(hostURL, endpoint.ID, true)
 	return &options.KubernetesClusterAccess{
 		ClusterName:              fmt.Sprintf("%s-%s", "portainer-cluster", endpoint.Name),
 		ContextName:              fmt.Sprintf("%s-%s", "portainer-ctx", endpoint.Name),
 		UserName:                 fmt.Sprintf("%s-%s", "portainer-sa-user", tokenData.Username),
 		ClusterServerURL:         kubeConfigInternal.ClusterServerURL,
-		CertificateAuthorityFile: kubeConfigInternal.CertificateAuthorityFile,
+		CertificateAuthorityFile: helmCAFile(kubeConfigInternal.CertificateAuthorityFile, kubeConfigInternal.TLSServerName, fips.CanTLSSkipVerify()),
+		TLSServerName:            kubeConfigInternal.TLSServerName,
 		AuthToken:                bearerToken,
+		BypassProxy:              true,
 	}, nil
+}
+
+// helmCAFile drops the CA, which makes helm skip verification, only when the certificate names nothing usable and skipping is allowed.
+func helmCAFile(caFile, tlsServerName string, canSkipVerify bool) string {
+	if tlsServerName == "" && canSkipVerify {
+		return ""
+	}
+
+	return caFile
 }

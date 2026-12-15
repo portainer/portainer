@@ -263,3 +263,42 @@ func TestClientFactory_buildConfigs_SignatureFailurePropagatesOutsideFIPSMode(t 
 	_, err = factory.buildEdgeConfig(&portainer.Endpoint{ID: 1}, false)
 	require.ErrorContains(t, err, "signature failure")
 }
+
+func Test_restConfigFromKubeConfig_bypassProxy(t *testing.T) {
+	t.Parallel()
+
+	kubeConfig := []byte(`
+apiVersion: v1
+kind: Config
+clusters:
+- name: portainer
+  cluster:
+    server: https://10.1.2.3:9443/api/endpoints/1/kubernetes
+    insecure-skip-tls-verify: true
+contexts:
+- name: portainer
+  context:
+    cluster: portainer
+    user: portainer
+current-context: portainer
+users:
+- name: portainer
+  user:
+    token: fake-token
+`)
+
+	config, err := restConfigFromKubeConfig(kubeConfig, false)
+	require.NoError(t, err)
+	require.Nil(t, config.Proxy, "without bypassProxy, client-go should keep using HTTPS_PROXY")
+
+	config, err = restConfigFromKubeConfig(kubeConfig, true)
+	require.NoError(t, err)
+	require.NotNil(t, config.Proxy)
+
+	req, err := http.NewRequest(http.MethodGet, config.Host, nil)
+	require.NoError(t, err)
+
+	proxyURL, err := config.Proxy(req)
+	require.NoError(t, err)
+	require.Nil(t, proxyURL, "the loopback should never go through a proxy")
+}

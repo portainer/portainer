@@ -4,9 +4,11 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 
@@ -25,6 +27,7 @@ type kubernetesClusterAccessData struct {
 	ClusterServerURL         string `example:"https://mycompany.k8s.com"`
 	CertificateAuthorityFile string `example:"/data/tls/localhost.crt"`
 	CertificateAuthorityData string `example:"MIIC5TCCAc2gAwIBAgIJAJ+...+xuhOaFXwQ=="`
+	TLSServerName            string `example:"portainer.mycompany.com"`
 }
 
 type kubeClusterAccessService struct {
@@ -32,7 +35,11 @@ type kubeClusterAccessService struct {
 	httpsBindAddr            string
 	certificateAuthorityFile string
 	certificateAuthorityData string
+	tlsServerName            string
 }
+
+// wildcardHostLabel fills the wildcard of a certificate name such as *.example.com to get a name it verifies for.
+const wildcardHostLabel = "portainer"
 
 var (
 	errTLSCertNotProvided   = errors.New("tls cert path not provided")
@@ -43,42 +50,74 @@ var (
 
 // NewKubeClusterAccessService creates a new instance of a KubeClusterAccessService
 func NewKubeClusterAccessService(baseURL, httpsBindAddr, tlsCertPath string) KubeClusterAccessService {
-	certificateAuthorityData, err := getCertificateAuthorityData(tlsCertPath)
-	if err != nil {
-		log.Debug().Err(err).Msg("generated KubeConfig will be insecure")
-	}
-
-	return &kubeClusterAccessService{
+	service := &kubeClusterAccessService{
 		baseURL:                  baseURL,
 		httpsBindAddr:            httpsBindAddr,
 		certificateAuthorityFile: tlsCertPath,
-		certificateAuthorityData: certificateAuthorityData,
 	}
+
+	certificate, err := readCertificate(tlsCertPath)
+	if err != nil {
+		log.Warn().Err(err).Str("tls_cert_path", tlsCertPath).Msg("Unable to read the TLS certificate. Generated kubeconfigs and Helm can't verify Portainer's certificate")
+
+		return service
+	}
+
+	service.certificateAuthorityData = base64.StdEncoding.EncodeToString(certificate.Raw)
+	service.tlsServerName = tlsServerName(certificate)
+	if service.tlsServerName == "" {
+		log.Warn().Str("tls_cert_path", tlsCertPath).Msg("The TLS certificate has no DNS or IP subject alternative name. Helm can't verify Portainer's certificate on localhost")
+	}
+
+	return service
 }
 
-// getCertificateAuthorityData reads tls certificate from supplied path and verifies the tls certificate
-// then returns content (string) of the certificate within `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----`
-func getCertificateAuthorityData(tlsCertPath string) (string, error) {
+// readCertificate reads and parses the first certificate in the PEM file at tlsCertPath
+func readCertificate(tlsCertPath string) (*x509.Certificate, error) {
 	if tlsCertPath == "" {
-		return "", errTLSCertNotProvided
+		return nil, errTLSCertNotProvided
 	}
 
 	data, err := os.ReadFile(tlsCertPath)
 	if err != nil {
-		return "", errors.Wrap(errTLSCertFileMissing, err.Error())
+		return nil, errors.Wrap(errTLSCertFileMissing, err.Error())
 	}
 
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return "", errTLSCertIncorrectType
+		return nil, errTLSCertIncorrectType
 	}
 
 	certificate, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return "", errors.Wrap(errTLSCertValidation, err.Error())
+		return nil, errors.Wrap(errTLSCertValidation, err.Error())
 	}
 
-	return base64.StdEncoding.EncodeToString(certificate.Raw), nil
+	return certificate, nil
+}
+
+// tlsServerName returns a name the certificate verifies for, preferring localhost, or empty if it names nothing usable.
+func tlsServerName(certificate *x509.Certificate) string {
+	candidates := []string{"localhost"}
+	for _, name := range certificate.DNSNames {
+		if domain, isWildcard := strings.CutPrefix(name, "*."); isWildcard {
+			name = wildcardHostLabel + "." + domain
+		}
+
+		candidates = append(candidates, name)
+	}
+
+	for _, ip := range certificate.IPAddresses {
+		candidates = append(candidates, ip.String())
+	}
+
+	for _, name := range candidates {
+		if certificate.VerifyHostname(name) == nil {
+			return name
+		}
+	}
+
+	return ""
 }
 
 // IsSecure specifies whether generated KubeConfig structs from the service will not have `insecure-skip-tls-verify: true`
@@ -96,7 +135,7 @@ func (service *kubeClusterAccessService) IsSecure() bool {
 // - isInternal is used to determine whether the kubeclient is accessed internally (for example using the kube client for backend calls) or externally (for example downloading the kubeconfig file)
 func (service *kubeClusterAccessService) GetClusterDetails(hostURL string, endpointID portainer.EndpointID, isInternal bool) kubernetesClusterAccessData {
 	if hostURL == "localhost" {
-		hostURL += service.httpsBindAddr
+		hostURL = ListenAddress(service.httpsBindAddr)
 	}
 
 	baseURL := service.baseURL
@@ -121,5 +160,20 @@ func (service *kubeClusterAccessService) GetClusterDetails(hostURL string, endpo
 		ClusterServerURL:         clusterServerURL,
 		CertificateAuthorityFile: service.certificateAuthorityFile,
 		CertificateAuthorityData: service.certificateAuthorityData,
+		TLSServerName:            service.tlsServerName,
 	}
+}
+
+// ListenAddress returns the address Portainer can reach its own HTTPS server on: localhost when bound to every interface.
+func ListenAddress(httpsBindAddr string) string {
+	host, port, err := net.SplitHostPort(httpsBindAddr)
+	if err != nil {
+		return "localhost" + httpsBindAddr
+	}
+
+	if host == "" || net.ParseIP(host).IsUnspecified() {
+		host = "localhost"
+	}
+
+	return net.JoinHostPort(host, port)
 }

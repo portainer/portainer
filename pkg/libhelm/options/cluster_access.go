@@ -7,5 +7,8 @@ type KubernetesClusterAccess struct {
 	UserName                 string `example:"portainer-user-endpoint-1"`
 	ClusterServerURL         string `example:"https://mycompany.k8s.com"`
 	CertificateAuthorityFile string `example:"/data/tls/localhost.crt"`
+	TLSServerName            string `example:"portainer.mycompany.com"`
 	AuthToken                string `example:"ey..."`
+	// BypassProxy ignores HTTPS_PROXY, for Portainer calling its own HTTPS server
+	BypassProxy bool
 }

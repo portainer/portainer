@@ -295,7 +295,7 @@ func (handler *Handler) kubeClientMiddleware(next http.Handler) http.Handler {
 		}
 
 		serverURL.Scheme = "https"
-		serverURL.Host = "localhost" + handler.KubernetesClientFactory.GetAddrHTTPS()
+		serverURL.Host = kubernetes.ListenAddress(handler.KubernetesClientFactory.GetAddrHTTPS())
 		config.Clusters[0].Cluster.Server = serverURL.String()
 
 		yaml, err := cli.GenerateYAML(config)
@@ -304,7 +304,7 @@ func (handler *Handler) kubeClientMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		kubeCli, err := handler.KubernetesClientFactory.CreateKubeClientFromKubeConfig(endpoint.Name, []byte(yaml), isKubeAdmin, nonAdminNamespaces)
+		kubeCli, err := handler.KubernetesClientFactory.CreateLoopbackKubeClient([]byte(yaml), isKubeAdmin, nonAdminNamespaces)
 		if err != nil {
 			httperror.WriteError(w, http.StatusInternalServerError, "an error occurred during the KubeClientMiddleware operation, unable to create kubernetes client from kubeconfig. Error: ", err)
 			return
@@ -331,19 +331,10 @@ func (handler *Handler) getLibKubectlAccess(r *http.Request) (*libkubectl.Client
 		return nil, httperror.InternalServerError("Unable to find the Kubernetes endpoint associated to the request.", err)
 	}
 
-	sslSettings, err := handler.DataStore.SSLSettings().Settings()
-	if err != nil {
-		return nil, httperror.InternalServerError("Unable to retrieve settings from the database", err)
-	}
-
-	hostURL := "localhost"
-	if !sslSettings.SelfSigned {
-		hostURL = r.Host
-	}
-
-	kubeConfigInternal := handler.kubeClusterAccessService.GetClusterDetails(hostURL, endpoint.ID, true)
+	kubeConfigInternal := handler.kubeClusterAccessService.GetClusterDetails("localhost", endpoint.ID, true)
 	return &libkubectl.ClientAccess{
-		Token:     bearerToken,
-		ServerUrl: kubeConfigInternal.ClusterServerURL,
+		Token:       bearerToken,
+		ServerUrl:   kubeConfigInternal.ClusterServerURL,
+		BypassProxy: true,
 	}, nil
 }

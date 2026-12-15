@@ -1,9 +1,12 @@
 package libkubectl
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 )
 
 func TestGenerateConfigFlags(t *testing.T) {
@@ -101,4 +104,24 @@ func TestNewClientError(t *testing.T) {
 	}, "", "", false)
 	require.Error(t, err)
 	require.Nil(t, client)
+}
+
+func TestNewClient_bypassProxy(t *testing.T) {
+	t.Parallel()
+
+	restConfig := func(bypassProxy bool) *rest.Config {
+		client, err := NewClient(&ClientAccess{Token: "test-token", ServerUrl: "https://10.0.0.5:9443/api/endpoints/1/kubernetes", BypassProxy: bypassProxy}, "", "", true)
+		require.NoError(t, err)
+
+		config, err := client.factory.ToRESTConfig()
+		require.NoError(t, err)
+
+		return config
+	}
+
+	require.Nil(t, restConfig(false).Proxy, "a nil Proxy makes client-go follow HTTPS_PROXY")
+
+	proxyURL, err := restConfig(true).Proxy(httptest.NewRequest(http.MethodGet, "https://10.0.0.5:9443/version", nil))
+	require.NoError(t, err)
+	require.Nil(t, proxyURL, "the loopback connects directly")
 }

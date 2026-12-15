@@ -1,7 +1,10 @@
 package kubernetes
 
 import (
+	"crypto/x509"
+	"encoding/base64"
 	"fmt"
+	"net"
 	"os"
 	"testing"
 
@@ -45,33 +48,33 @@ func createTempFile(filename, content string, t *testing.T) string {
 	return filePath
 }
 
-func Test_getCertificateAuthorityData(t *testing.T) {
+func Test_readCertificate(t *testing.T) {
 	t.Parallel()
 	is := assert.New(t)
 
-	t.Run("getCertificateAuthorityData fails on tls cert not provided", func(t *testing.T) {
-		_, err := getCertificateAuthorityData("")
-		is.ErrorIs(err, errTLSCertNotProvided, "getCertificateAuthorityData should fail with %w", errTLSCertNotProvided)
+	t.Run("readCertificate fails on tls cert not provided", func(t *testing.T) {
+		_, err := readCertificate("")
+		is.ErrorIs(err, errTLSCertNotProvided, "readCertificate should fail with %w", errTLSCertNotProvided)
 	})
 
-	t.Run("getCertificateAuthorityData fails on tls cert provided but missing file", func(t *testing.T) {
-		_, err := getCertificateAuthorityData("/tmp/non-existent.crt")
-		is.ErrorIs(err, errTLSCertFileMissing, "getCertificateAuthorityData should fail with %w", errTLSCertFileMissing)
+	t.Run("readCertificate fails on tls cert provided but missing file", func(t *testing.T) {
+		_, err := readCertificate("/tmp/non-existent.crt")
+		is.ErrorIs(err, errTLSCertFileMissing, "readCertificate should fail with %w", errTLSCertFileMissing)
 	})
 
-	t.Run("getCertificateAuthorityData fails on tls cert provided but invalid file data", func(t *testing.T) {
+	t.Run("readCertificate fails on tls cert provided but invalid file data", func(t *testing.T) {
 		filePath := createTempFile("invalid-cert.crt", "hello\ngo\n", t)
-		_, err := getCertificateAuthorityData(filePath)
-		is.ErrorIs(err, errTLSCertIncorrectType, "getCertificateAuthorityData should fail with %w", errTLSCertIncorrectType)
+		_, err := readCertificate(filePath)
+		is.ErrorIs(err, errTLSCertIncorrectType, "readCertificate should fail with %w", errTLSCertIncorrectType)
 	})
 
-	t.Run("getCertificateAuthorityData succeeds on valid tls cert provided", func(t *testing.T) {
+	t.Run("readCertificate succeeds on valid tls cert provided", func(t *testing.T) {
 		filePath := createTempFile("valid-cert.crt", certData, t)
 
-		certificateAuthorityData, err := getCertificateAuthorityData(filePath)
-		require.NoError(t, err, "getCertificateAuthorityData succeed with valid cert; err=%w", errTLSCertIncorrectType)
+		certificate, err := readCertificate(filePath)
+		require.NoError(t, err, "readCertificate succeed with valid cert; err=%w", errTLSCertIncorrectType)
 
-		is.Equal(certDataString, certificateAuthorityData, "returned certificateAuthorityData should be %s", certDataString)
+		is.Equal(certDataString, base64.StdEncoding.EncodeToString(certificate.Raw), "returned certificate should encode to %s", certDataString)
 	})
 }
 
@@ -131,8 +134,43 @@ func TestKubeClusterAccessService_GetKubeConfigInternal(t *testing.T) {
 			ClusterServerURL:         "https://localhost/api/endpoints/1/kubernetes",
 			CertificateAuthorityFile: filePath,
 			CertificateAuthorityData: certDataString,
+			TLSServerName:            "localhost",
 		}
 
 		is.Equal(wantClusterAccessDetails, clusterAccessDetails)
 	})
+}
+
+func TestKubeClusterAccessService_GetClusterDetails_internalURLFollowsHTTPSBindAddress(t *testing.T) {
+	t.Parallel()
+
+	for bindAddr, want := range map[string]string{
+		":9443":          "https://localhost:9443/api/endpoints/1/kubernetes",
+		"0.0.0.0:9443":   "https://localhost:9443/api/endpoints/1/kubernetes",
+		"[::]:9443":      "https://localhost:9443/api/endpoints/1/kubernetes",
+		"127.0.0.1:9443": "https://127.0.0.1:9443/api/endpoints/1/kubernetes",
+		"10.0.0.5:8443":  "https://10.0.0.5:8443/api/endpoints/1/kubernetes",
+		"":               "https://localhost/api/endpoints/1/kubernetes",
+	} {
+		kcs := NewKubeClusterAccessService("", bindAddr, "")
+		assert.Equal(t, want, kcs.GetClusterDetails("localhost", 1, true).ClusterServerURL, "bind address %q", bindAddr)
+	}
+}
+
+func Test_tlsServerName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		certificate *x509.Certificate
+		want        string
+	}{
+		{name: "self-signed names localhost", certificate: &x509.Certificate{DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.IPv4zero}}, want: "localhost"},
+		{name: "custom DNS name", certificate: &x509.Certificate{DNSNames: []string{"portainer.example.com"}}, want: "portainer.example.com"},
+		{name: "wildcard", certificate: &x509.Certificate{DNSNames: []string{"*.portainer.io", "portainer.io"}}, want: "portainer.portainer.io"},
+		{name: "IP only", certificate: &x509.Certificate{IPAddresses: []net.IP{net.ParseIP("192.168.100.101")}}, want: "192.168.100.101"},
+		{name: "no usable name", certificate: &x509.Certificate{}, want: ""},
+	} {
+		assert.Equal(t, tc.want, tlsServerName(tc.certificate), tc.name)
+	}
 }

@@ -2,6 +2,8 @@ package sdk
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/portainer/portainer/pkg/libhelm/options"
@@ -14,6 +16,7 @@ import (
 	releasev1 "helm.sh/helm/v4/pkg/release/v1"
 	"helm.sh/helm/v4/pkg/storage/driver"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
 )
@@ -141,7 +144,7 @@ func Test_ClientConfigGetter(t *testing.T) {
 	clientConfig := clientcmd.NewDefaultClientConfig(*configAPI, &clientcmd.ConfigOverrides{})
 
 	// Create client config getter
-	clientGetter, err := newRESTClientGetter(clientConfig, "default")
+	clientGetter, err := newRESTClientGetter(clientConfig, "default", false)
 	require.NoError(t, err, "should not return error when creating client getter")
 
 	// Test ToRESTConfig
@@ -164,6 +167,23 @@ func Test_ClientConfigGetter(t *testing.T) {
 	// Test ToRawKubeConfigLoader
 	config := clientGetter.ToRawKubeConfigLoader()
 	is.NotNil(config, "should return non-nil config loader")
+}
+
+func Test_generateConfigAPI_TLS(t *testing.T) {
+	t.Parallel()
+
+	verified := generateConfigAPI("default", &options.KubernetesClusterAccess{
+		ClusterName:              "portainer-cluster",
+		CertificateAuthorityFile: "/data/certs/cert.pem",
+		TLSServerName:            "portainer.example.com",
+	}).Clusters["portainer-cluster"]
+	assert.Equal(t, "/data/certs/cert.pem", verified.CertificateAuthority)
+	assert.Equal(t, "portainer.example.com", verified.TLSServerName)
+	assert.False(t, verified.InsecureSkipTLSVerify)
+
+	unverified := generateConfigAPI("default", &options.KubernetesClusterAccess{ClusterName: "portainer-cluster"}).Clusters["portainer-cluster"]
+	assert.True(t, unverified.InsecureSkipTLSVerify)
+	assert.Empty(t, unverified.TLSServerName)
 }
 
 func Test_ParseValues(t *testing.T) {
@@ -216,4 +236,31 @@ service:
 		is.NotNil(values, "should return non-nil values for empty YAML")
 		is.Empty(values, "should return empty map for empty YAML")
 	})
+}
+
+func Test_initActionConfig_bypassProxy(t *testing.T) {
+	t.Parallel()
+
+	restConfig := func(bypassProxy bool) *rest.Config {
+		actionConfig := new(action.Configuration)
+		require.NoError(t, NewHelmSDKPackageManager().initActionConfig(actionConfig, "default", &options.KubernetesClusterAccess{
+			ClusterName:      "portainer-cluster",
+			ContextName:      "portainer-ctx",
+			UserName:         "portainer-user",
+			ClusterServerURL: "https://10.0.0.5:9443/api/endpoints/1/kubernetes",
+			AuthToken:        "test-token",
+			BypassProxy:      bypassProxy,
+		}, nil))
+
+		config, err := actionConfig.RESTClientGetter.ToRESTConfig()
+		require.NoError(t, err)
+
+		return config
+	}
+
+	require.Nil(t, restConfig(false).Proxy, "a nil Proxy makes client-go follow HTTPS_PROXY")
+
+	proxyURL, err := restConfig(true).Proxy(httptest.NewRequest(http.MethodGet, "https://10.0.0.5:9443/version", nil))
+	require.NoError(t, err)
+	require.Nil(t, proxyURL, "the loopback connects directly")
 }

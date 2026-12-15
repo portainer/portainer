@@ -1,6 +1,9 @@
 package sdk
 
 import (
+	"net/http"
+	"net/url"
+
 	"github.com/pkg/errors"
 	"github.com/portainer/portainer/pkg/libhelm/options"
 	"github.com/rs/zerolog/log"
@@ -22,6 +25,7 @@ import (
 type clientConfigGetter struct {
 	clientConfig clientcmd.ClientConfig
 	namespace    string
+	bypassProxy  bool
 }
 
 // namespaceOrDefault returns "default" for an empty namespace. Actions that
@@ -68,7 +72,7 @@ func (hspm *HelmSDKPackageManager) initActionConfig(actionConfig *action.Configu
 	clientConfig := clientcmd.NewDefaultClientConfig(*configAPI, &clientcmd.ConfigOverrides{})
 
 	// Create a custom RESTClientGetter that uses our in-memory config
-	clientGetter, err := newRESTClientGetter(clientConfig, namespace)
+	clientGetter, err := newRESTClientGetter(clientConfig, namespace, k8sAccess.BypassProxy)
 	if err != nil {
 		log.Error().
 			Str("context", "HelmClient").
@@ -115,6 +119,7 @@ func generateConfigAPI(namespace string, k8sAccess *options.KubernetesClusterAcc
 	if k8sAccess.CertificateAuthorityFile != "" {
 		// If we have a CA file, use it
 		cluster.CertificateAuthority = k8sAccess.CertificateAuthorityFile
+		cluster.TLSServerName = k8sAccess.TLSServerName
 	} else {
 		// Otherwise skip TLS verification
 		cluster.InsecureSkipTLSVerify = true
@@ -139,7 +144,7 @@ func generateConfigAPI(namespace string, k8sAccess *options.KubernetesClusterAcc
 	return configAPI
 }
 
-func newRESTClientGetter(clientConfig clientcmd.ClientConfig, namespace string) (*clientConfigGetter, error) {
+func newRESTClientGetter(clientConfig clientcmd.ClientConfig, namespace string, bypassProxy bool) (*clientConfigGetter, error) {
 	if clientConfig == nil {
 		log.Error().
 			Str("context", "HelmClient").
@@ -151,6 +156,7 @@ func newRESTClientGetter(clientConfig clientcmd.ClientConfig, namespace string) 
 	return &clientConfigGetter{
 		clientConfig: clientConfig,
 		namespace:    namespace,
+		bypassProxy:  bypassProxy,
 	}, nil
 }
 
@@ -163,7 +169,19 @@ func (c *clientConfigGetter) ToRESTConfig() (*rest.Config, error) {
 		return nil, errors.New("client config provided during the helm client initialization was nil. Check the kubernetes cluster access configuration")
 	}
 
-	return c.clientConfig.ClientConfig()
+	config, err := c.clientConfig.ClientConfig()
+	if err != nil || !c.bypassProxy {
+		return config, err
+	}
+
+	config.Proxy = noProxy
+
+	return config, nil
+}
+
+// noProxy sends every request directly, whatever HTTPS_PROXY says
+func noProxy(*http.Request) (*url.URL, error) {
+	return nil, nil
 }
 
 func (c *clientConfigGetter) ToDiscoveryClient() (discovery.CachedDiscoveryInterface, error) {

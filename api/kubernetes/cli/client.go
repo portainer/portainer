@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -173,18 +174,19 @@ func (factory *ClientFactory) SetProxyKubeClient(endpointID, userID string, cli 
 // CreateKubeClientFromKubeConfig creates a KubeClient from a clusterID, and
 // Kubernetes config.
 func (factory *ClientFactory) CreateKubeClientFromKubeConfig(clusterID string, kubeConfig []byte, IsKubeAdmin bool, NonAdminNamespaces []string) (*KubeClient, error) {
-	config, err := clientcmd.NewClientConfigFromBytes(kubeConfig)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create a client config from kubeconfig: %w", err)
-	}
+	return factory.createKubeClientFromKubeConfig(kubeConfig, IsKubeAdmin, NonAdminNamespaces, false)
+}
 
-	clientConfig, err := config.ClientConfig()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get the complete client config from kubeconfig: %w", err)
-	}
+// CreateLoopbackKubeClient creates a KubeClient from a kubeconfig for Portainer's own HTTPS server, ignoring HTTPS_PROXY.
+func (factory *ClientFactory) CreateLoopbackKubeClient(kubeConfig []byte, isKubeAdmin bool, nonAdminNamespaces []string) (*KubeClient, error) {
+	return factory.createKubeClientFromKubeConfig(kubeConfig, isKubeAdmin, nonAdminNamespaces, true)
+}
 
-	clientConfig.QPS = defaultKubeClientQPS
-	clientConfig.Burst = defaultKubeClientBurst
+func (factory *ClientFactory) createKubeClientFromKubeConfig(kubeConfig []byte, isKubeAdmin bool, nonAdminNamespaces []string, bypassProxy bool) (*KubeClient, error) {
+	clientConfig, err := restConfigFromKubeConfig(kubeConfig, bypassProxy)
+	if err != nil {
+		return nil, err
+	}
 
 	httpClient, err := rest.HTTPClientFor(clientConfig)
 	if err != nil {
@@ -211,9 +213,33 @@ func (factory *ClientFactory) CreateKubeClientFromKubeConfig(clusterID string, k
 		gatewayCLI:         gatewayCLI,
 		metricsCli:         metricsCli,
 		instanceID:         factory.instanceID,
-		isKubeAdmin:        IsKubeAdmin,
-		nonAdminNamespaces: NonAdminNamespaces,
+		isKubeAdmin:        isKubeAdmin,
+		nonAdminNamespaces: nonAdminNamespaces,
 	}, nil
+}
+
+// restConfigFromKubeConfig builds a REST config from kubeConfig; bypassProxy ignores HTTPS_PROXY
+func restConfigFromKubeConfig(kubeConfig []byte, bypassProxy bool) (*rest.Config, error) {
+	config, err := clientcmd.NewClientConfigFromBytes(kubeConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create a client config from kubeconfig: %w", err)
+	}
+
+	clientConfig, err := config.ClientConfig()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the complete client config from kubeconfig: %w", err)
+	}
+
+	clientConfig.QPS = defaultKubeClientQPS
+	clientConfig.Burst = defaultKubeClientBurst
+
+	if bypassProxy {
+		clientConfig.Proxy = func(*http.Request) (*url.URL, error) {
+			return nil, nil
+		}
+	}
+
+	return clientConfig, nil
 }
 
 // GetMetricsClient returns the metrics clientset scoped to this KubeClient's credentials.

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/cli-runtime/pkg/genericiooptions"
+	"k8s.io/client-go/rest"
 	"k8s.io/kubectl/pkg/cmd/util"
 )
 
@@ -23,6 +25,8 @@ type ClientAccess struct {
 	Token     string
 	ServerUrl string
 	CAFile    string
+	// BypassProxy ignores HTTPS_PROXY, for Portainer calling its own HTTPS server
+	BypassProxy bool
 }
 
 // NewClientAccess builds the ClientAccess for serverURL: the Portainer agent
@@ -78,6 +82,10 @@ func NewClient(libKubectlAccess *ClientAccess, namespace, kubeconfig string, ins
 		return nil, err
 	}
 
+	if libKubectlAccess.BypassProxy {
+		configFlags.WrapConfigFn = withoutProxy
+	}
+
 	streams, _, out, _ := genericiooptions.NewTestIOStreams()
 
 	return &Client{
@@ -116,6 +124,15 @@ func generateConfigFlags(token, server, caFile, namespace, kubeconfigPath string
 	configFlags.Insecure = &insecure
 
 	return configFlags, nil
+}
+
+// withoutProxy makes the client send every request directly, whatever HTTPS_PROXY says
+func withoutProxy(config *rest.Config) *rest.Config {
+	config.Proxy = func(*http.Request) (*url.URL, error) {
+		return nil, nil
+	}
+
+	return config
 }
 
 func newKubectlFatalError(code int, msg string) error {
