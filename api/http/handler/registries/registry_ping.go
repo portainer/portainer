@@ -61,7 +61,7 @@ func (payload *registryPingPayload) Validate(_ *http.Request) error {
 // @id RegistryPing
 // @summary Test registry connection
 // @description Test connection to a registry with provided credentials
-// @description **Access policy**: authenticated
+// @description **Access policy**: administrator
 // @tags registries
 // @security ApiKeyAuth
 // @security jwt
@@ -70,6 +70,7 @@ func (payload *registryPingPayload) Validate(_ *http.Request) error {
 // @param body body registryPingPayload true "Registry credentials to test"
 // @success 200 {object} registryPingResponse "Success"
 // @failure 400 "Invalid request"
+// @failure 403 "Permission denied"
 // @failure 500 "Server error"
 // @router /registries/ping [post]
 func (handler *Handler) pingRegistry(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {

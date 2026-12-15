@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
-	"github.com/portainer/portainer/api/http/security"
 
 	"github.com/segmentio/encoding/json"
 	"github.com/stretchr/testify/assert"
@@ -253,15 +252,6 @@ func TestHandler_pingRegistry(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/registries/ping", bytes.NewReader(payloadBytes))
 			w := httptest.NewRecorder()
 
-			// Set up security context
-			restrictedContext := &security.RestrictedRequestContext{
-				IsAdmin:         true,
-				UserID:          1,
-				UserMemberships: []portainer.TeamMembership{},
-			}
-			ctx := security.StoreRestrictedRequestContext(r, restrictedContext)
-			r = r.WithContext(ctx)
-
 			handlerErr := handler.pingRegistry(w, r)
 
 			if tt.wantStatusCode != http.StatusOK {
@@ -305,14 +295,6 @@ func TestHandler_pingRegistry_DockerHubURL(t *testing.T) {
 
 		r := httptest.NewRequest(http.MethodPost, "/registries/ping", bytes.NewReader(payloadBytes))
 		w := httptest.NewRecorder()
-
-		restrictedContext := &security.RestrictedRequestContext{
-			IsAdmin:         true,
-			UserID:          1,
-			UserMemberships: []portainer.TeamMembership{},
-		}
-		ctx := security.StoreRestrictedRequestContext(r, restrictedContext)
-		r = r.WithContext(ctx)
 
 		handlerErr := handler.pingRegistry(w, r)
 

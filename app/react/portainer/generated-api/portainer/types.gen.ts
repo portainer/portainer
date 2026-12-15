@@ -22497,6 +22497,10 @@ export type RegistryPingErrors = {
    */
   400: unknown;
   /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
    * Server error
    */
   500: unknown;

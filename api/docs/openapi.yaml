@@ -9201,7 +9201,7 @@ paths:
     post:
       description: |-
         Test connection to a registry with provided credentials
-        **Access policy**: authenticated
+        **Access policy**: administrator
       operationId: RegistryPing
       requestBody:
         content:
@@ -9219,6 +9219,8 @@ paths:
                 $ref: "#/components/schemas/registries.registryPingResponse"
         "400":
           description: Invalid request
+        "403":
+          description: Permission denied
         "500":
           description: Server error
       security:
