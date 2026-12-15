@@ -93,6 +93,27 @@ func (hspm *HelmSDKPackageManager) SearchRepo(searchRepoOpts options.SearchRepoO
 	return convertAndMarshalIndex(indexFile, searchRepoOpts.Chart)
 }
 
+// LatestChartVersion returns the version of a chart that Helm installs from an HTTP
+// repository when no version is given: the newest stable version in the repository
+// index
+func (hspm *HelmSDKPackageManager) LatestChartVersion(repoURL, chartName string) (string, error) {
+	if err := ensureHelmDirectoriesExist(hspm.settings); err != nil {
+		return "", errors.Wrap(err, "failed to ensure Helm directories exist")
+	}
+
+	indexFile, err := hspm.downloadHTTPRepoIndex(repoURL, hspm.settings)
+	if err != nil {
+		return "", err
+	}
+
+	chartVersion, err := indexFile.Get(chartName, "")
+	if err != nil {
+		return "", errors.Wrapf(err, "failed to find the latest version of chart %q", chartName)
+	}
+
+	return chartVersion.Version, nil
+}
+
 // tryGetFromCache attempts to retrieve a cached index file and convert it to the response format
 func (hspm *HelmSDKPackageManager) tryGetFromCache(repoURL, chartName string) []byte {
 	cacheMutex.RLock()

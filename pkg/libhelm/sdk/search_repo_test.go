@@ -2,6 +2,8 @@ package sdk
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/portainer/portainer/pkg/libhelm/options"
@@ -82,5 +84,41 @@ func Test_SearchRepo(t *testing.T) {
 		}
 		_, err := hspm.SearchRepo(searchOpts)
 		require.Error(t, err, "should return error when repo URL is empty")
+	})
+}
+
+func TestLatestChartVersion(t *testing.T) {
+	t.Parallel()
+
+	const index = `apiVersion: v1
+entries:
+  app:
+    - {name: app, version: 1.0.0, urls: [app-1.0.0.tgz]}
+    - {name: app, version: 3.0.0-rc.1, urls: [app-3.0.0-rc.1.tgz]}
+    - {name: app, version: 2.0.0, urls: [app-2.0.0.tgz]}
+`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.yaml" {
+			http.NotFound(w, r)
+			return
+		}
+
+		_, err := w.Write([]byte(index))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	hspm := newIsolatedHelmSDKPackageManager(t)
+
+	t.Run("returns the newest stable version", func(t *testing.T) {
+		version, err := hspm.LatestChartVersion(server.URL, "app")
+		require.NoError(t, err)
+		assert.Equal(t, "2.0.0", version)
+	})
+
+	t.Run("fails when the chart is not in the repository", func(t *testing.T) {
+		_, err := hspm.LatestChartVersion(server.URL, "missing")
+		require.Error(t, err)
 	})
 }

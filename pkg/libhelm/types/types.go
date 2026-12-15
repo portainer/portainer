@@ -11,6 +11,9 @@ import (
 type HelmPackageManager interface {
 	Show(showOpts options.ShowOptions) ([]byte, error)
 	SearchRepo(searchRepoOpts options.SearchRepoOptions) ([]byte, error)
+	// LatestChartVersion returns the version of a chart that Helm installs from an HTTP
+	// repository when no version is given
+	LatestChartVersion(repoURL, chartName string) (string, error)
 	List(listOpts options.ListOptions) ([]release.ReleaseElement, error)
 	Upgrade(upgradeOpts options.InstallOptions) (*release.Release, error)
 	Uninstall(uninstallOpts options.UninstallOptions) error

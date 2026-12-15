@@ -182,6 +182,13 @@ entries:
     version: 1.0.6
 generated: "2020-08-19T00:00:46.754739363Z"`
 
+// MockLatestChartVersion is the version LatestChartVersion returns for any chart
+const MockLatestChartVersion = "1.0.6"
+
+func (hbpm helmMockPackageManager) LatestChartVersion(repoURL, chartName string) (string, error) {
+	return MockLatestChartVersion, nil
+}
+
 func (hbpm helmMockPackageManager) SearchRepo(searchRepoOpts options.SearchRepoOptions) ([]byte, error) {
 	// Always return the same repo data no matter what
 	reader := strings.NewReader(mockPortainerIndex)
