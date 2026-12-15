@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
+	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/portainer/portainer/api/kubernetes/cli"
@@ -39,7 +41,7 @@ data:
   key: updated-value
 `
 
-func mockUpdateKubernetesStackFileContentRequest(stackID portainer.StackID, endpointID portainer.EndpointID, payload []byte) *http.Request {
+func mockUpdateKubernetesStackRequest(stackID portainer.StackID, endpointID portainer.EndpointID, payload []byte) *http.Request {
 	target := fmt.Sprintf("/stacks/%d?endpointId=%d", stackID, endpointID)
 	req := mockCreateStackRequestWithSecurityContext(http.MethodPut, target, bytes.NewBuffer(payload))
 
@@ -109,7 +111,7 @@ func TestStackUpdate_KubernetesFileContent(t *testing.T) {
 		jsonPayload, err := json.Marshal(payload)
 		require.NoError(t, err)
 
-		req := mockUpdateKubernetesStackFileContentRequest(stack.ID, endpoint.ID, jsonPayload)
+		req := mockUpdateKubernetesStackRequest(stack.ID, endpoint.ID, jsonPayload)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -139,7 +141,7 @@ func TestStackUpdate_KubernetesFileContent(t *testing.T) {
 		jsonPayload, err := json.Marshal(payload)
 		require.NoError(t, err)
 
-		req := mockUpdateKubernetesStackFileContentRequest(stack.ID, endpoint.ID, jsonPayload)
+		req := mockUpdateKubernetesStackRequest(stack.ID, endpoint.ID, jsonPayload)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -169,7 +171,7 @@ func TestStackUpdate_KubernetesFileContent(t *testing.T) {
 		jsonPayload, err := json.Marshal(payload)
 		require.NoError(t, err)
 
-		req := mockUpdateKubernetesStackFileContentRequest(stack.ID, endpoint.ID, jsonPayload)
+		req := mockUpdateKubernetesStackRequest(stack.ID, endpoint.ID, jsonPayload)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -183,4 +185,53 @@ func TestStackUpdate_KubernetesFileContent(t *testing.T) {
 		}))
 		require.Equal(t, "renamed-k8s-file-stack", updated.Name)
 	})
+}
+
+func TestStackUpdate_KubernetesGit(t *testing.T) {
+	t.Parallel()
+
+	handler, _, endpoint := setupStackUpdateKubernetesTest(t, nil)
+	store := handler.DataStore
+
+	src := &portainer.Source{
+		Type: portainer.SourceTypeGit,
+		Git:  &gittypes.GitSource{URL: "https://example.com/repo.git"},
+	}
+	require.NoError(t, store.Source().Create(source.InsecureNewAdminContext(), src))
+
+	const gitStackID = 2
+	wf := &portainer.Workflow{
+		Artifacts: []portainer.Artifact{{
+			StackID: gitStackID,
+			Files:   []portainer.ArtifactFile{{SourceID: src.ID, Ref: "refs/heads/main"}},
+		}},
+	}
+	require.NoError(t, store.Workflow().Create(wf))
+
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return tx.Stack().Create(&portainer.Stack{
+			ID:         gitStackID,
+			Name:       "k8s-git-stack",
+			Type:       portainer.KubernetesStack,
+			EndpointID: endpoint.ID,
+			Namespace:  "default",
+			Status:     portainer.StackStatusActive,
+			WorkflowID: wf.ID,
+		})
+	}))
+
+	payload := []byte(`{"RepositoryReferenceName":"refs/heads/dev"}`)
+	for range 2 {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, mockUpdateKubernetesStackRequest(gitStackID, endpoint.ID, payload))
+		require.Equal(t, http.StatusOK, rec.Code, "a settings-only update must not block the next one: %s", rec.Body.String())
+
+		var updated *portainer.Stack
+		require.NoError(t, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+			var err error
+			updated, err = tx.Stack().Read(gitStackID)
+			return err
+		}))
+		require.Equal(t, portainer.StackStatusActive, updated.Status, "no deployment runs, so the stack must not be left Deploying")
+	}
 }
