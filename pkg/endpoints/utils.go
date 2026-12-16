@@ -65,9 +65,9 @@ func IsStandardEdgeEndpoint(endpoint *portainer.Endpoint) bool {
 }
 
 // IsAssociatedEdgeEndpoint returns true if the environment is an Edge environment
-// and has a set EdgeID and UserTrusted is true.
+// whose agent has checked in, has a set EdgeID and UserTrusted is true.
 func IsAssociatedEdgeEndpoint(endpoint *portainer.Endpoint) bool {
-	return IsEdgeEndpoint(endpoint) && endpoint.EdgeID != "" && endpoint.UserTrusted
+	return IsEdgeEndpoint(endpoint) && endpoint.EdgeID != "" && endpoint.LastCheckInDate != 0 && endpoint.UserTrusted
 }
 
 // HasDirectConnectivity returns true if the environment is a non-Edge environment

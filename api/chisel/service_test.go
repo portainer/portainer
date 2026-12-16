@@ -39,10 +39,11 @@ func (m *mockSnapshotService) FillSnapshotData(_ *portainer.Endpoint, _ bool) er
 
 func newEdgeEndpoint(id portainer.EndpointID) *portainer.Endpoint {
 	return &portainer.Endpoint{
-		ID:          id,
-		EdgeID:      "test-edge-id",
-		Type:        portainer.EdgeAgentOnDockerEnvironment,
-		UserTrusted: true,
+		ID:              id,
+		EdgeID:          "test-edge-id",
+		LastCheckInDate: 1,
+		Type:            portainer.EdgeAgentOnDockerEnvironment,
+		UserTrusted:     true,
 	}
 }
 

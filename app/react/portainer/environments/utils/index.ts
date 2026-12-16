@@ -75,7 +75,7 @@ export function isEdgeAsync(env?: Environment | null) {
 }
 
 export function isUnassociatedEdgeEnvironment(env: Environment) {
-  return isEdgeEnvironment(env.Type) && !env.EdgeID;
+  return isEdgeEnvironment(env.Type) && !env.LastCheckInDate;
 }
 
 export function isLocalEnvironment(environment: Environment) {
@@ -105,7 +105,7 @@ export function isAzureEnvironment(envType: EnvironmentType) {
 
 export function getDashboardRoute(environment: Environment) {
   if (isEdgeEnvironment(environment.Type)) {
-    if (!environment.EdgeID) {
+    if (!environment.LastCheckInDate) {
       return {
         to: 'portainer.endpoints.endpoint',
         params: { id: environment.Id },

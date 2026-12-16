@@ -130,7 +130,8 @@ func TestPostInitMigrate_PendingActionsCreated(t *testing.T) {
 				Edge: portainer.EnvironmentEdgeSettings{
 					AsyncMode: false,
 				},
-				EdgeID: "edgeID",
+				EdgeID:          "edgeID",
+				LastCheckInDate: 1,
 			}
 			err := store.Endpoint().Create(endpoint)
 			require.NoError(t, err, "error creating endpoint")
@@ -173,4 +174,27 @@ func TestPostInitMigrate_PendingActionsCreated(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPostInitMigrate_SkipsEdgeEnvironmentsThatNeverCheckedIn(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	// A pre-staged Edge environment is trusted and has an Edge ID, but its agent never checked in
+	err := store.Endpoint().Create(&portainer.Endpoint{
+		ID:          7,
+		Type:        portainer.EdgeAgentOnDockerEnvironment,
+		EdgeID:      "edgeID",
+		UserTrusted: true,
+	})
+	require.NoError(t, err)
+
+	migrator := NewPostInitMigrator(nil, nil, store, "", nil)
+	err = migrator.PostInitMigrate()
+	require.NoError(t, err)
+
+	pendingActions, err := store.PendingActions().ReadAll()
+	require.NoError(t, err)
+	require.Empty(t, pendingActions)
 }

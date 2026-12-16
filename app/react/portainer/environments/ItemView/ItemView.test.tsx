@@ -53,16 +53,17 @@ vi.mock('./KubeConfigInfo/KubeConfigInfo', () => ({
   KubeConfigInfo: ({
     environmentId,
     environmentType,
-    edgeId,
+    isEdgeAssociated,
     status,
   }: {
     environmentId: number;
     environmentType: EnvironmentType;
-    edgeId?: string;
+    isEdgeAssociated?: boolean;
     status: EnvironmentStatus;
   }) => (
     <div data-cy="kube-config-info">
-      KubeConfigInfo: {environmentId}, {environmentType}, {edgeId}, {status}
+      KubeConfigInfo: {environmentId}, {environmentType},{' '}
+      {isEdgeAssociated?.toString()}, {status}
     </div>
   ),
 }));
@@ -94,10 +95,11 @@ describe('ItemView', () => {
     expect(screen.getByText('Test Environment')).toBeVisible();
   });
 
-  it('should render EdgeInformationPanel for edge environment with EdgeID', async () => {
+  it('should render EdgeInformationPanel for edge environment whose agent checked in', async () => {
     const environment = createMockEnvironment({
       Type: EnvironmentType.EdgeAgentOnDocker,
       EdgeID: 'edge-123',
+      LastCheckInDate: 1,
       EdgeKey: 'edge-key-123',
     });
 
@@ -111,10 +113,10 @@ describe('ItemView', () => {
     });
   });
 
-  it('should render EdgeAgentDeploymentWidget for edge environment without EdgeID', async () => {
+  it('should render EdgeAgentDeploymentWidget for edge environment whose agent never checked in', async () => {
     const environment = createMockEnvironment({
       Type: EnvironmentType.EdgeAgentOnDocker,
-      EdgeID: undefined,
+      EdgeID: 'edge-456',
       EdgeKey: 'edge-key-456',
       Edge: {
         AsyncMode: true,

@@ -179,14 +179,14 @@ func (handler *Handler) inspectStatus(tx dataservices.DataStoreTx, r *http.Reque
 		return nil, err
 	}
 
+	endpoint.LastCheckInDate = time.Now().Unix()
+
 	// Take an initial snapshot
 	if firstConn {
 		if err := handler.ReverseTunnelService.Open(endpoint); err != nil {
 			log.Error().Err(err).Msg("could not open the tunnel")
 		}
 	}
-
-	endpoint.LastCheckInDate = time.Now().Unix()
 
 	if err := tx.Endpoint().UpdateEndpoint(endpoint.ID, endpoint); err != nil {
 		return nil, httperror.InternalServerError("Unable to persist environment changes inside the database", err)

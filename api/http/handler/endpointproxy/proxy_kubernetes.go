@@ -29,7 +29,7 @@ func (handler *Handler) proxyRequestsToKubernetesAPI(w http.ResponseWriter, r *h
 		return httperror.Forbidden("Permission denied to access environment", err)
 	}
 
-	if endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment && endpoint.EdgeID == "" {
+	if endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment && endpoint.LastCheckInDate == 0 {
 		return httperror.InternalServerError("No Edge agent registered with the environment", errors.New("No agent available"))
 	}
 

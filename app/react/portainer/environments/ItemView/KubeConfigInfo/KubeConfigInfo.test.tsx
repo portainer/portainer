@@ -11,7 +11,7 @@ import { KubeConfigInfo } from './KubeConfigInfo';
 function renderPanel(
   environmentType: EnvironmentType,
   status: EnvironmentStatus = EnvironmentStatus.Up,
-  edgeId?: string
+  isEdgeAssociated?: boolean
 ) {
   const Wrapped = withTestRouter(KubeConfigInfo);
   return render(
@@ -19,7 +19,7 @@ function renderPanel(
       environmentId={1}
       environmentType={environmentType}
       status={status}
-      edgeId={edgeId}
+      isEdgeAssociated={isEdgeAssociated}
     />
   );
 }
@@ -43,11 +43,11 @@ describe('KubeConfigInfo', () => {
       ).toBeVisible();
     });
 
-    it('should display for EdgeAgentOnKubernetes with EdgeID', () => {
+    it('should display for EdgeAgentOnKubernetes whose agent checked in', () => {
       renderPanel(
         EnvironmentType.EdgeAgentOnKubernetes,
         EnvironmentStatus.Up,
-        'edge-123'
+        true
       );
 
       expect(
@@ -55,7 +55,7 @@ describe('KubeConfigInfo', () => {
       ).toBeVisible();
     });
 
-    it('should not display for EdgeAgentOnKubernetes without EdgeID', () => {
+    it('should not display for EdgeAgentOnKubernetes whose agent never checked in', () => {
       renderPanel(EnvironmentType.EdgeAgentOnKubernetes);
 
       expect(

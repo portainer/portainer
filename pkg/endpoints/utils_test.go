@@ -100,11 +100,21 @@ func TestIsAssociatedEdgeEndpoint(t *testing.T) {
 		{
 			name: "AssociatedEdgeEndpoint",
 			endpoint: &portainer.Endpoint{
+				Type:            portainer.EdgeAgentOnDockerEnvironment,
+				EdgeID:          "some-edge-id",
+				LastCheckInDate: 1,
+				UserTrusted:     true,
+			},
+			expected: true,
+		},
+		{
+			name: "PreStagedEdgeEndpointNeverCheckedIn",
+			endpoint: &portainer.Endpoint{
 				Type:        portainer.EdgeAgentOnDockerEnvironment,
 				EdgeID:      "some-edge-id",
 				UserTrusted: true,
 			},
-			expected: true,
+			expected: false,
 		},
 		{
 			name: "NonAssociatedEdgeEndpoint",
@@ -160,20 +170,32 @@ func TestHasDirectConnectivity(t *testing.T) {
 		{
 			name: "AssociatedEdgeEndpoint",
 			endpoint: &portainer.Endpoint{
+				Type:            portainer.EdgeAgentOnDockerEnvironment,
+				EdgeID:          "some-edge-id",
+				LastCheckInDate: 1,
+				UserTrusted:     true,
+				Edge:            portainer.EnvironmentEdgeSettings{AsyncMode: false},
+			},
+			expected: true,
+		},
+		{
+			name: "PreStagedEdgeEndpointNeverCheckedIn",
+			endpoint: &portainer.Endpoint{
 				Type:        portainer.EdgeAgentOnDockerEnvironment,
 				EdgeID:      "some-edge-id",
 				UserTrusted: true,
 				Edge:        portainer.EnvironmentEdgeSettings{AsyncMode: false},
 			},
-			expected: true,
+			expected: false,
 		},
 		{
 			name: "AssociatedAsyncEdgeEndpoint",
 			endpoint: &portainer.Endpoint{
-				Type:        portainer.EdgeAgentOnDockerEnvironment,
-				EdgeID:      "some-edge-id",
-				UserTrusted: true,
-				Edge:        portainer.EnvironmentEdgeSettings{AsyncMode: true},
+				Type:            portainer.EdgeAgentOnDockerEnvironment,
+				EdgeID:          "some-edge-id",
+				LastCheckInDate: 1,
+				UserTrusted:     true,
+				Edge:            portainer.EnvironmentEdgeSettings{AsyncMode: true},
 			},
 			expected: false,
 		},

@@ -118,18 +118,18 @@ func TestProxyAgentHostAPI_PermissionDenied(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rw.Code)
 }
 
-func TestProxyAgentHostAPI_EdgeNoEdgeID(t *testing.T) {
+func TestProxyAgentHostAPI_EdgeNeverCheckedIn(t *testing.T) {
 	t.Parallel()
 
 	// An Edge environment that was registered in Portainer but whose agent has never
-	// connected (EdgeID is empty) cannot be contacted — the server returns 500.
+	// checked in cannot be contacted, even with a server-generated EdgeID; returns 500
 	h, store := setupProxyHandler(t, testhelpers.NewTestRequestBouncer())
 
 	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{
 		ID:     2,
-		Name:   "edge-env-no-id",
+		Name:   "edge-env-never-checked-in",
 		Type:   portainer.EdgeAgentOnDockerEnvironment,
-		EdgeID: "",
+		EdgeID: "server-generated-edge-id",
 	}))
 
 	rw := httptest.NewRecorder()
@@ -155,10 +155,11 @@ func TestProxyAgentHostAPI_EdgeTunnelUnavailable(t *testing.T) {
 	}
 
 	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{
-		ID:     3,
-		Name:   "edge-env-offline",
-		Type:   portainer.EdgeAgentOnDockerEnvironment,
-		EdgeID: "registered-edge-id",
+		ID:              3,
+		Name:            "edge-env-offline",
+		Type:            portainer.EdgeAgentOnDockerEnvironment,
+		EdgeID:          "registered-edge-id",
+		LastCheckInDate: 1,
 	}))
 
 	rw := httptest.NewRecorder()

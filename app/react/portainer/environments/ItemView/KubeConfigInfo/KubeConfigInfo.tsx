@@ -16,14 +16,14 @@ import { Icon } from '@/react/components/Icon';
 interface Props {
   environmentId?: EnvironmentId;
   environmentType?: EnvironmentType;
-  edgeId?: string;
+  isEdgeAssociated?: boolean;
   status: EnvironmentStatus;
 }
 
 export function KubeConfigInfo({
   environmentId,
   environmentType,
-  edgeId,
+  isEdgeAssociated,
   status,
 }: Props) {
   if (!environmentType) {
@@ -32,7 +32,7 @@ export function KubeConfigInfo({
 
   const isVisible =
     isKubernetesEnvironment(environmentType) &&
-    (!isEdgeEnvironment(environmentType) || !!edgeId) &&
+    (!isEdgeEnvironment(environmentType) || isEdgeAssociated) &&
     status !== EnvironmentStatus.Down;
 
   if (!isVisible) {

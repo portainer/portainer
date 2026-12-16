@@ -39,7 +39,7 @@ func (s *Service) Open(endpoint *portainer.Endpoint) error {
 		return ErrAsyncEnv
 	}
 
-	if endpoint.ID == 0 || endpoint.EdgeID == "" || !endpoint.UserTrusted {
+	if endpoint.ID == 0 || endpoint.EdgeID == "" || endpoint.LastCheckInDate == 0 || !endpoint.UserTrusted {
 		return ErrInvalidEnv
 	}
 

@@ -30,7 +30,7 @@ func (handler *Handler) proxyRequestsToDockerAPI(w http.ResponseWriter, r *http.
 	}
 
 	if endpoint.Type == portainer.EdgeAgentOnDockerEnvironment {
-		if endpoint.EdgeID == "" {
+		if endpoint.LastCheckInDate == 0 {
 			return httperror.InternalServerError("No Edge agent registered with the environment", errors.New("No agent available"))
 		}
 

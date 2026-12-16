@@ -14,7 +14,7 @@ export function EdgeIndicator({
   environment,
   showLastCheckInDate = false,
 }: Props) {
-  const associated = !!environment.EdgeID;
+  const associated = !!environment.LastCheckInDate;
   if (!associated) {
     return (
       <span role="status" aria-label="edge-status">
