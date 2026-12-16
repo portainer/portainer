@@ -24331,6 +24331,10 @@ export type TeamUpdateErrors = {
    */
   404: unknown;
   /**
+   * A team with the same name already exists
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;

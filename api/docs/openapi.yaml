@@ -10932,6 +10932,8 @@ paths:
           description: Permission denied
         "404":
           description: Team not found
+        "409":
+          description: A team with the same name already exists
         "500":
           description: Server error
       security:
