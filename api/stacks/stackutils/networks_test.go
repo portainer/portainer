@@ -160,6 +160,16 @@ func TestNetworkAccess_AuthorizeNetworks(t *testing.T) {
 	err := access.AuthorizeNetworks(t.Context(), dockerClient, []string{"missingnet"}, false)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrNetworkAccessForbidden)
+
+	// Podman has no host network object and refuses to create a network with that name, so a missing host is the host network mode
+	podmanClient := newNetworkInspectClient(t, network.Inspect{ID: "podmanid", Name: "bridge", Driver: "bridge"})
+	err = access.AuthorizeNetworks(t.Context(), podmanClient, []string{"host", "bridge"}, false)
+	require.NoError(t, err)
+
+	// only host is allowed to be missing, other networks must still exist
+	err = access.AuthorizeNetworks(t.Context(), podmanClient, []string{"nat"}, false)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNetworkAccessForbidden)
 }
 
 func TestReferencedNetworkNames(t *testing.T) {

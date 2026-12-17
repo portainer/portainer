@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 
+	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
 	"github.com/segmentio/encoding/json"
@@ -2098,6 +2099,19 @@ services:
     image: alpine
     network_mode: ownnet
 `, dockerClient, nil, noClient)
+
+	// Podman has no host network object, so host networking is allowed when host is missing
+	podmanClient := newNetworkInspectClient(t, network.Inspect{ID: "podmanid", Name: "bridge", Driver: "bridge"})
+	f(`
+services:
+  web:
+    image: alpine
+    network_mode: host
+  builder:
+    build:
+      context: .
+      network: host
+`, podmanClient, access, "")
 
 	// unrestricted access skips the check, so no Docker client is needed
 	f(`

@@ -91,7 +91,7 @@ func ReferencedNetworkNames(candidates []string) []string {
 func (access *NetworkAccess) AuthorizeNetworks(ctx context.Context, dockerClient *client.Client, networkNames []string, allowMissing bool) error {
 	for _, name := range networkNames {
 		inspect, err := dockerClient.NetworkInspect(ctx, name, network.InspectOptions{})
-		if allowMissing && cerrdefs.IsNotFound(err) {
+		if cerrdefs.IsNotFound(err) && (allowMissing || name == network.NetworkHost) {
 			continue
 		}
 
