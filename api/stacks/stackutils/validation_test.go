@@ -2225,8 +2225,28 @@ services:
       - "b *:* rwm"
 `)
 
-	f(devices, false, forbidden)
-	f(deviceCgroupRules, false, forbidden)
-	f(devices, true, "")
-	f(deviceCgroupRules, true, "")
+	gpus := []byte(`
+services:
+  x:
+    image: alpine
+    gpus: all
+`)
+
+	reservedDevices := []byte(`
+services:
+  x:
+    image: alpine
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+`)
+
+	for _, content := range [][]byte{devices, deviceCgroupRules, gpus, reservedDevices} {
+		f(content, false, forbidden)
+		f(content, true, "")
+	}
 }

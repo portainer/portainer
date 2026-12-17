@@ -276,6 +276,7 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			PidMode           string         `json:"PidMode"`
 			Devices           []any          `json:"Devices"`
 			DeviceCgroupRules []string       `json:"DeviceCgroupRules"`
+			DeviceRequests    []any          `json:"DeviceRequests"`
 			Sysctls           map[string]any `json:"Sysctls"`
 			SecurityOpt       []string       `json:"SecurityOpt"`
 			MaskedPaths       []string       `json:"MaskedPaths"`
@@ -331,7 +332,7 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			return forbiddenResponse, ErrPIDHostNamespaceForbidden
 		}
 
-		if !securitySettings.AllowDeviceMappingForRegularUsers && (len(partialContainer.HostConfig.Devices) > 0 || len(partialContainer.HostConfig.DeviceCgroupRules) > 0) {
+		if !securitySettings.AllowDeviceMappingForRegularUsers && (len(partialContainer.HostConfig.Devices) > 0 || len(partialContainer.HostConfig.DeviceCgroupRules) > 0 || len(partialContainer.HostConfig.DeviceRequests) > 0) {
 			return forbiddenResponse, ErrDeviceMappingForbidden
 		}
 

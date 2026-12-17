@@ -118,7 +118,7 @@ export function ResourcesTab({
         </div>
       </FormControl>
 
-      {isStandalone && (
+      {isStandalone && isDevicesFieldVisible && (
         <GpuFieldset
           values={values.gpu}
           onChange={(gpu) => setFieldValue('gpu', gpu)}

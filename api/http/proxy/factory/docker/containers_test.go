@@ -79,6 +79,20 @@ func newContainerCreationFixtures(t *testing.T, extraRoutes RoutesDefinition) *c
 	return f
 }
 
+func (f *containerCreationFixtures) setSecuritySettings(t *testing.T, settings portainer.EndpointSecuritySettings) {
+	t.Helper()
+
+	err := f.ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return tx.Endpoint().UpdateEndpoint(f.endpointID, &portainer.Endpoint{
+			ID:               f.endpointID,
+			Name:             "test-env",
+			URL:              f.dockerSrv.URL,
+			SecuritySettings: settings,
+		})
+	})
+	require.NoError(t, err)
+}
+
 func (f *containerCreationFixtures) newTransport() *Transport {
 	return &Transport{
 		endpoint:      &portainer.Endpoint{ID: f.endpointID, URL: f.dockerSrv.URL},
@@ -498,29 +512,41 @@ func TestDecorateContainerCreationOperation_CapabilitiesForbidden(t *testing.T) 
 func TestDecorateContainerCreationOperation_DeviceMappingForbidden(t *testing.T) {
 	t.Parallel()
 
-	fx := newContainerCreationFixtures(t, nil)
-	transport := fx.newTransport()
-
-	bodies := map[string]map[string]any{
-		"Devices": {
-			"HostConfig": map[string]any{"Devices": []map[string]string{{"PathOnHost": "/dev/sda", "PathInContainer": "/dev/sda", "CgroupPermissions": "rwm"}}},
-		},
-		"DeviceCgroupRules": {
-			"HostConfig": map[string]any{"DeviceCgroupRules": []string{"b *:* rwm"}},
-		},
+	cases := []struct {
+		field      string
+		hostConfig map[string]any
+	}{
+		{"Devices", map[string]any{"Devices": []map[string]string{{"PathOnHost": "/dev/sda", "PathInContainer": "/dev/sda", "CgroupPermissions": "rwm"}}}},
+		{"DeviceCgroupRules", map[string]any{"DeviceCgroupRules": []string{"b *:* rwm"}}},
+		{"DeviceRequests", map[string]any{"DeviceRequests": []map[string]any{{"Driver": "nvidia", "Count": -1, "Capabilities": [][]string{{"gpu"}}}}}},
 	}
 
-	for field, body := range bodies {
-		resp, err := transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
-		require.ErrorIs(t, err, ErrDeviceMappingForbidden, field)
-		require.NotNil(t, resp, field)
-		require.Equal(t, http.StatusForbidden, resp.StatusCode, field)
-		require.NoError(t, resp.Body.Close(), field)
+	for _, tc := range cases {
+		t.Run(tc.field, func(t *testing.T) {
+			t.Parallel()
 
-		resp, err = transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.adminUser), containerObjectIdentifier, portainer.ContainerResourceControl)
-		require.NoError(t, err, field)
-		require.NotNil(t, resp, field)
-		require.NoError(t, resp.Body.Close(), field)
+			body := map[string]any{"HostConfig": tc.hostConfig}
+			fx := newContainerCreationFixtures(t, nil)
+			transport := fx.newTransport()
+
+			resp, err := transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+			require.ErrorIs(t, err, ErrDeviceMappingForbidden)
+			require.NotNil(t, resp)
+			require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			require.NoError(t, resp.Body.Close())
+
+			resp, err = transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.adminUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+			require.NoError(t, err)
+			require.NotEqual(t, http.StatusForbidden, resp.StatusCode)
+			require.NoError(t, resp.Body.Close())
+
+			fx.setSecuritySettings(t, portainer.EndpointSecuritySettings{AllowDeviceMappingForRegularUsers: true})
+
+			resp, err = transport.decorateContainerCreationOperation(fx.newRequest(t, body, fx.stdUser), containerObjectIdentifier, portainer.ContainerResourceControl)
+			require.NoError(t, err)
+			require.NotEqual(t, http.StatusForbidden, resp.StatusCode)
+			require.NoError(t, resp.Body.Close())
+		})
 	}
 }
 

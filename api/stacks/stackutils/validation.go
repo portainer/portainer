@@ -179,7 +179,7 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 			return errors.New("pid host disabled for non administrator users")
 		}
 
-		if !config.SecuritySettings.AllowDeviceMappingForRegularUsers && (len(service.Devices) > 0 || len(service.DeviceCgroupRules) > 0) {
+		if !config.SecuritySettings.AllowDeviceMappingForRegularUsers && requestsHostDevices(service) {
 			return errors.New("device mapping disabled for non administrator users")
 		}
 
@@ -197,6 +197,14 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	}
 
 	return authorizeStackNetworks(ctx, composeConfig, config)
+}
+
+func requestsHostDevices(service composetypes.ServiceConfig) bool {
+	if len(service.Devices) > 0 || len(service.DeviceCgroupRules) > 0 || len(service.Gpus) > 0 {
+		return true
+	}
+
+	return service.Deploy != nil && service.Deploy.Resources.Reservations != nil && len(service.Deploy.Resources.Reservations.Devices) > 0
 }
 
 func authorizeStackNetworks(ctx context.Context, project *composetypes.Project, config StackFileValidationConfig) error {
