@@ -31,6 +31,7 @@ interface StackEditorTabInnerProps {
   stackId: Stack['Id'];
   isSaved: boolean;
   isSubmitting: boolean;
+  deploymentError?: string;
   webhookId: string;
   environmentId: EnvironmentId;
 }
@@ -45,6 +46,7 @@ export function StackEditorTabInner({
   stackId,
   isSaved,
   isSubmitting,
+  deploymentError,
   webhookId,
   environmentId,
 }: StackEditorTabInnerProps) {
@@ -106,6 +108,7 @@ export function StackEditorTabInner({
           .
         </span>
         <div className="col-sm-12">
+          {deploymentError && <FormError>{deploymentError}</FormError>}
           {errors.stackFileContent && (
             <FormError>{errors.stackFileContent}</FormError>
           )}
@@ -120,7 +123,7 @@ export function StackEditorTabInner({
             type="yaml"
             onChange={(value) => setFieldValue('stackFileContent', value)}
             value={values.stackFileContent}
-            readonly={isOrphaned || !isAuthorizedToUpdate}
+            readonly={isOrphaned || !isAuthorizedToUpdate || isSubmitting}
             schema={schema}
             data-cy="stack-editor"
             onVersionChange={handleVersionChange}
