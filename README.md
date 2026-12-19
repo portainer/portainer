@@ -30,6 +30,10 @@ Portainer CE is updated periodically, with no guarantees on cadence, and is prov
 - [Documentation](https://docs.portainer.io)
 - [Contribute to the project](CONTRIBUTING.md)
 
+You can also deploy it on your own server with Appdonia:
+
+[![Deploy on Appdonia](https://appdonia.com/images/badges/deploy-on-appdonia.svg)](https://appdonia.com/self-host/portainer)
+
 ## Getting help
 
 Portainer CE has no official support channel.
