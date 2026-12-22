@@ -2,6 +2,7 @@ package docker
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1847,4 +1848,125 @@ func TestTransport_proxyDockerRequest_DockerHubStatusChecksRegistryAccess(t *tes
 			}
 		})
 	}
+}
+
+// The Docker stub echoes the exec body it receives, so a passing request also proves
+// the decorator restored the body it read before proxying.
+func TestTransport_proxyContainerRequest_exec(t *testing.T) {
+	t.Parallel()
+
+	const (
+		containerID      = "1111"
+		dockerAPIVersion = "1.51"
+	)
+
+	admin := portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+	std1 := portainer.User{ID: 2, Username: "std1", Role: portainer.StandardUserRole}
+	std2 := portainer.User{ID: 3, Username: "std2", Role: portainer.StandardUserRole}
+
+	_, ds := datastore.MustNewTestStore(t, true, false)
+
+	require.NoError(t, ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		require.NoError(t, tx.User().Create(&admin))
+		require.NoError(t, tx.User().Create(&std1))
+		require.NoError(t, tx.User().Create(&std2))
+		require.NoError(t, tx.Endpoint().Create(&portainer.Endpoint{
+			ID: 1, Name: "env",
+			UserAccessPolicies: portainer.UserAccessPolicies{std1.ID: portainer.AccessPolicy{RoleID: 1}},
+		}))
+		require.NoError(t, tx.ResourceControl().Create(authorization.NewPrivateResourceControl(containerID, portainer.ContainerResourceControl, std1.ID)))
+
+		return nil
+	}))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v"+dockerAPIVersion+"/containers/"+containerID+"/exec" {
+			http.NotFound(w, r)
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer srv.Close()
+
+	transport := &Transport{
+		endpoint:      &portainer.Endpoint{ID: 1, URL: srv.URL},
+		dataStore:     ds,
+		HTTPTransport: &http.Transport{},
+	}
+
+	test := func(method, body string, token portainer.TokenData) (*http.Response, error) {
+		url := "/containers/" + containerID + "/exec"
+		req := httptest.NewRequest(method, srv.URL+"/v"+dockerAPIVersion+url, strings.NewReader(body))
+		req = req.WithContext(security.StoreTokenData(req, &token))
+		return transport.proxyContainerRequest(req, url)
+	}
+
+	adminToken := portainer.TokenData{ID: admin.ID, Username: admin.Username, Role: admin.Role}
+	std1Token := portainer.TokenData{ID: std1.ID, Username: std1.Username, Role: std1.Role}
+	std2Token := portainer.TokenData{ID: std2.ID, Username: std2.Username, Role: std2.Role}
+
+	const (
+		plainExec      = `{"Cmd":["sh"]}`
+		privilegedExec = `{"Cmd":["sh"],"Privileged":true}`
+	)
+
+	// Owner creates a non-privileged exec: proxied with the original body
+	r, err := test(http.MethodPost, plainExec, std1Token)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, r.StatusCode)
+	received, err := io.ReadAll(r.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, plainExec, string(received))
+	require.NoError(t, r.Body.Close())
+
+	// Owner creates a privileged exec while the environment disallows it: denied before reaching Docker
+	r, err = test(http.MethodPost, privilegedExec, std1Token)
+	require.ErrorIs(t, err, ErrPrivilegedModeForbidden)
+	require.Equal(t, http.StatusForbidden, r.StatusCode)
+	require.NoError(t, r.Body.Close())
+
+	// Admin creates a privileged exec: allowed
+	r, err = test(http.MethodPost, privilegedExec, adminToken)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, r.StatusCode)
+	require.NoError(t, r.Body.Close())
+
+	// Non-owner creates a non-privileged exec: denied by resource control
+	r, err = test(http.MethodPost, plainExec, std2Token)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusForbidden, r.StatusCode)
+	require.NoError(t, r.Body.Close())
+
+	// Non-POST requests skip body inspection and keep resource-control checks
+	r, err = test(http.MethodGet, "", std1Token)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.StatusCode)
+	require.NoError(t, r.Body.Close())
+
+	// Owner creates a privileged exec once the environment allows it: proxied with the original body
+	require.NoError(t, ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		endpoint, err := tx.Endpoint().Endpoint(1)
+		if err != nil {
+			return err
+		}
+
+		endpoint.SecuritySettings.AllowPrivilegedModeForRegularUsers = true
+
+		return tx.Endpoint().UpdateEndpoint(1, endpoint)
+	}))
+
+	r, err = test(http.MethodPost, privilegedExec, std1Token)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, r.StatusCode)
+	received, err = io.ReadAll(r.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, privilegedExec, string(received))
+	require.NoError(t, r.Body.Close())
 }

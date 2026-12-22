@@ -351,6 +351,10 @@ func (transport *Transport) proxyContainerRequest(request *http.Request, unversi
 			return transport.rewriteOperation(request, transport.containerInspectOperation)
 		case "update":
 			return transport.decorateContainerUpdateOperation(request, containerID)
+		case "exec":
+			if request.Method == http.MethodPost {
+				return transport.decorateExecCreationOperation(request, containerID)
+			}
 		}
 
 		return transport.restrictedResourceOperation(request, containerID, containerID, portainer.ContainerResourceControl, false)

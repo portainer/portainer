@@ -269,6 +269,17 @@ func containerHasBlackListedLabel(containerLabels map[string]any, labelBlackList
 	return false
 }
 
+// CheckPrivilegedModeRestriction returns ErrPrivilegedModeForbidden when a regular user
+// requests privileged mode on an environment that does not allow it for regular users.
+// It applies to both container creation and exec creation.
+func CheckPrivilegedModeRestriction(securitySettings *portainer.EndpointSecuritySettings, privileged bool) error {
+	if privileged && !securitySettings.AllowPrivilegedModeForRegularUsers {
+		return ErrPrivilegedModeForbidden
+	}
+
+	return nil
+}
+
 func (transport *Transport) decorateContainerCreationOperation(request *http.Request, resourceIdentifierAttribute string, resourceType portainer.ResourceControlType) (*http.Response, error) {
 	type PartialContainer struct {
 		HostConfig struct {
@@ -324,8 +335,8 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 			return nil, err
 		}
 
-		if !securitySettings.AllowPrivilegedModeForRegularUsers && partialContainer.HostConfig.Privileged {
-			return forbiddenResponse, ErrPrivilegedModeForbidden
+		if err := CheckPrivilegedModeRestriction(securitySettings, partialContainer.HostConfig.Privileged); err != nil {
+			return forbiddenResponse, err
 		}
 
 		if !securitySettings.AllowHostNamespaceForRegularUsers && partialContainer.HostConfig.PidMode == "host" {
@@ -388,6 +399,47 @@ func (transport *Transport) decorateContainerCreationOperation(request *http.Req
 	}
 
 	return response, err
+}
+
+func (transport *Transport) decorateExecCreationOperation(request *http.Request, containerID string) (*http.Response, error) {
+	type PartialExec struct {
+		Privileged bool `json:"Privileged"`
+	}
+
+	forbiddenResponse := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Body:       http.NoBody,
+	}
+
+	isAdminOrEndpointAdmin, err := transport.isAdminOrEndpointAdmin(request)
+	if err != nil {
+		return nil, err
+	}
+
+	if !isAdminOrEndpointAdmin {
+		securitySettings, err := transport.fetchEndpointSecuritySettings()
+		if err != nil {
+			return nil, err
+		}
+
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+
+		partialExec := &PartialExec{}
+		if err := json.Unmarshal(body, partialExec); err != nil {
+			return nil, err
+		}
+
+		if err := CheckPrivilegedModeRestriction(securitySettings, partialExec.Privileged); err != nil {
+			return forbiddenResponse, err
+		}
+
+		request.Body = io.NopCloser(bytes.NewBuffer(body))
+	}
+
+	return transport.restrictedResourceOperation(request, containerID, containerID, portainer.ContainerResourceControl, false)
 }
 
 func (transport *Transport) decorateContainerUpdateOperation(request *http.Request, containerID string) (*http.Response, error) {

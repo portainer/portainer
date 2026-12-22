@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bytes"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -594,4 +595,114 @@ func TestDecorateContainerCreationOperation_SecurityOptForbidden(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode, name)
 		require.NoError(t, resp.Body.Close(), name)
 	}
+}
+
+func TestDecorateContainerCreationOperation_PrivilegedForbidden(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	req := fx.newRequest(t, map[string]any{
+		"HostConfig": map[string]any{"Privileged": true},
+	}, fx.stdUser)
+
+	resp, err := transport.decorateContainerCreationOperation(req, containerObjectIdentifier, portainer.ContainerResourceControl)
+	require.ErrorIs(t, err, ErrPrivilegedModeForbidden)
+	require.NotNil(t, resp)
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+}
+
+func TestCheckPrivilegedModeRestriction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		allowed    bool
+		privileged bool
+		wantErr    error
+	}{
+		{name: "privileged when disallowed is forbidden", allowed: false, privileged: true, wantErr: ErrPrivilegedModeForbidden},
+		{name: "privileged when allowed passes", allowed: true, privileged: true},
+		{name: "non-privileged when disallowed passes", allowed: false, privileged: false},
+		{name: "non-privileged when allowed passes", allowed: true, privileged: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := &portainer.EndpointSecuritySettings{AllowPrivilegedModeForRegularUsers: tt.allowed}
+			err := CheckPrivilegedModeRestriction(settings, tt.privileged)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestDecorateExecCreationOperation_PrivilegedForbiddenForRegularUser(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	req := fx.newRequest(t, map[string]any{"Privileged": true, "Cmd": []string{"sh"}}, fx.stdUser)
+	resp, err := transport.decorateExecCreationOperation(req, "abc123")
+	require.ErrorIs(t, err, ErrPrivilegedModeForbidden)
+	require.NotNil(t, resp)
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+}
+
+func TestDecorateExecCreationOperation_SettingsLookupFailureIsNotForbidden(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+	transport.endpoint.ID = fx.endpointID + 1
+
+	req := fx.newRequest(t, map[string]any{"Privileged": true, "Cmd": []string{"sh"}}, fx.stdUser)
+	resp, err := transport.decorateExecCreationOperation(req, "abc123")
+	if resp != nil {
+		require.NoError(t, resp.Body.Close())
+	}
+
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrPrivilegedModeForbidden)
+	require.Nil(t, resp)
+}
+
+func TestDecorateExecCreationOperation_MalformedBodyIsRejected(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	req := fx.newRequest(t, nil, fx.stdUser)
+	req.Body = io.NopCloser(bytes.NewBufferString(`{"Privileged":true`))
+
+	resp, err := transport.decorateExecCreationOperation(req, "abc123")
+	if resp != nil {
+		require.NoError(t, resp.Body.Close())
+	}
+
+	require.Error(t, err)
+	require.Nil(t, resp)
+}
+
+func TestDecorateExecCreationOperation_MissingTokenIsRejected(t *testing.T) {
+	t.Parallel()
+
+	fx := newContainerCreationFixtures(t, nil)
+	transport := fx.newTransport()
+
+	req := httptest.NewRequest(http.MethodPost, fx.dockerSrv.URL+"/v"+fx.version+"/containers/abc123/exec", bytes.NewBufferString(`{"Privileged":true}`))
+
+	resp, err := transport.decorateExecCreationOperation(req, "abc123")
+	if resp != nil {
+		require.NoError(t, resp.Body.Close())
+	}
+
+	require.Error(t, err)
+	require.Nil(t, resp)
 }
