@@ -2,10 +2,14 @@ package factory
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/pkg/agentidentity"
@@ -103,4 +107,45 @@ func TestNewAgentProxy_SendsNoServiceAccountToken(t *testing.T) {
 
 	require.Empty(t, headers.Get(portainer.PortainerAgentKubernetesSATokenHeader))
 	require.Empty(t, headers.Get("Authorization"))
+}
+
+const dialTimeout = time.Second
+
+// nonLoopbackIPv4 returns an IPv4 address of this host that is not loopback,
+// or skips the test when the host has none.
+func nonLoopbackIPv4(t *testing.T) string {
+	t.Helper()
+
+	addrs, err := net.InterfaceAddrs()
+	require.NoError(t, err)
+
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if ok && ipNet.IP.To4() != nil && !ipNet.IP.IsLoopback() && !ipNet.IP.IsLinkLocalUnicast() {
+			return ipNet.IP.String()
+		}
+	}
+
+	t.Skip("no non-loopback IPv4 address on this host")
+
+	return ""
+}
+
+func TestNewLocalProxyServer_ListensOnLoopbackOnly(t *testing.T) {
+	t.Parallel()
+
+	hostIP := nonLoopbackIPv4(t)
+
+	proxyServer, err := newLocalProxyServer(&url.URL{}, http.DefaultTransport)
+	require.NoError(t, err)
+	defer proxyServer.Close()
+
+	port := strconv.Itoa(proxyServer.Port)
+
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), dialTimeout)
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+
+	_, err = net.DialTimeout("tcp", net.JoinHostPort(hostIP, port), dialTimeout)
+	require.Error(t, err, "the local proxy server must not be reachable outside loopback")
 }
