@@ -24,7 +24,6 @@ func NewHandler(bouncer security.BouncerService) *Handler {
 		Router:         mux.NewRouter(),
 		requestBouncer: bouncer,
 	}
-	// Every route here reaches the Kubernetes proxy when the environment is Kubernetes.
 	h.Use(security.MWDenySessionWorkloadAccess)
 	h.PathPrefix("/{id}/azure").Handler(
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToAzureAPI)))

@@ -27,6 +27,10 @@ func (handler *Handler) proxyRequestsToAzureAPI(w http.ResponseWriter, r *http.R
 		return httperror.Forbidden("Permission denied to access environment", err)
 	}
 
+	if endpoint.Type != portainer.AzureEnvironment {
+		return httperror.BadRequest("The Azure API is only available for Azure environments", nil)
+	}
+
 	var proxy http.Handler
 	proxy = handler.ProxyManager.GetEndpointProxy(endpoint)
 	if proxy == nil {
