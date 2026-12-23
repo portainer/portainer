@@ -19,6 +19,13 @@ export const columns = [
   }),
   columnHelper.accessor('lastUsed', {
     header: 'Last Used',
-    cell: ({ getValue }) => isoDateFromTimestamp(getValue()),
+    cell: ({ getValue }) => {
+      const value = getValue();
+      if (!value) {
+        return '-';
+      }
+
+      return isoDateFromTimestamp(value);
+    },
   }),
 ];
