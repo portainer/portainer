@@ -2,9 +2,12 @@ import { render, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import resolveConfig from 'tailwindcss/resolveConfig';
 
 import { error as notifyError } from '@/portainer/services/notifications';
 import { server, ws } from '@/setup-tests/server';
+
+import tailwindConfig from '../../../../tailwind.config';
 
 import { Terminal } from './Terminal';
 
@@ -108,6 +111,20 @@ beforeEach(() => {
 const TEST_URL = 'wss://localhost:3000/api/test';
 
 describe('Terminal', () => {
+  describe('layout', () => {
+    it('applies a minimum height to the terminal wrapper', () => {
+      const { container } = render(<Terminal url={TEST_URL} connect={false} />);
+
+      expect(container.firstChild).toHaveClass('min-h-96');
+    });
+
+    it('includes spacing values in the Tailwind min-height scale', () => {
+      const { theme } = resolveConfig(tailwindConfig);
+
+      expect(theme?.minHeight?.[96]).toBe('24rem');
+    });
+  });
+
   describe('connection lifecycle', () => {
     it('does not create terminal when connect=false', () => {
       render(<Terminal url={TEST_URL} connect={false} />);
