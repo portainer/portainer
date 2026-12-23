@@ -1,129 +1,156 @@
-import { vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { clearLoginMethod, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
+import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.helper';
+import { cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 
-import LogoutController from './logoutController';
+import LogoutController from './logoutController.js';
 
-vi.mock('angular', () => ({
-  default: { module: () => ({ controller: vi.fn() }) },
+vi.mock('angular', () => {
+  const module = { controller: vi.fn() };
+  return { default: { module: vi.fn(() => module) }, module: vi.fn(() => module) };
+});
+
+vi.mock('@/portainer/services/http-request.helper', () => ({
+  dispatchCacheRefreshEvent: vi.fn(),
 }));
 
-const OAUTH_LOGOUT_URI = 'https://idp.example.com/logout';
+vi.mock('@/react/portainer/helpers/returnUrl', () => ({
+  cleanReturnUrl: vi.fn(),
+}));
 
-function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_URI, transitionParams = {} }) {
-  if (loginMethod) {
-    setLoginMethod(loginMethod);
-  }
+function buildController({ userId, isOAuthLogin = false, oauthLogoutUri = 'https://login.microsoftonline.com/tenant/oauth2/v2.0/logout', logoutRejects = false, errorParam } = {}) {
+  let currentUser = userId !== undefined ? { ID: userId } : {};
+  let storedOAuthLogin = isOAuthLogin;
 
-  let user = userId === undefined ? {} : { ID: userId };
   const $state = { go: vi.fn() };
-  const $window = { location: { href: '' } };
+  const $window = { location: { href: 'http://localhost:9000/#!/logout' } };
+  const $transition$ = { params: () => ({ error: errorParam }) };
+
+  const LocalStorage = {
+    storeLogoutReason: vi.fn(),
+    getIsOAuthLogin: vi.fn(() => storedOAuthLogin),
+  };
+
   const Authentication = {
-    getUserDetails: () => user,
+    getUserDetails: vi.fn(() => currentUser),
     logout: vi.fn(async () => {
-      user = {};
-      clearLoginMethod();
+      // Simulate real Authentication.logout() clearing user data and auth storage
+      currentUser = {};
+      storedOAuthLogin = false;
+      if (logoutRejects) {
+        throw new Error('logout failed');
+      }
     }),
   };
 
-  const controller = new LogoutController(
-    vi.fn(),
-    $state,
-    { params: () => transitionParams },
-    $window,
-    Authentication,
-    { getState: () => ({ application: { logo: '' } }) },
-    { error: vi.fn() },
-    { storeLogoutReason: vi.fn() },
-    { publicSettings: async () => ({ OAuthLogoutURI: oauthLogoutUri }) }
-  );
+  const StateManager = {
+    getState: () => ({ application: { logo: '' } }),
+  };
 
-  return { controller, $state, $window };
+  const Notifications = { error: vi.fn() };
+  const SettingsService = {
+    publicSettings: vi.fn(async () => ({ OAuthLogoutURI: oauthLogoutUri })),
+  };
+
+  const controller = new LogoutController((fn) => fn(), $state, $transition$, $window, Authentication, StateManager, Notifications, LocalStorage, SettingsService);
+
+  return { controller, $state, $window, Authentication, LocalStorage, Notifications };
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
 describe('LogoutController', () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  it('should send a password session to the login page when an OAuth logout URL is set', async () => {
-    const { controller, $state, $window } = buildController({ userId: 1, loginMethod: LoginMethod.Password });
-
-    await controller.logoutAsync();
-
-    expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
-    expect($window.location.href).toBe('');
-  });
-
-  it('should send a password session to the login page when the session expired', async () => {
+  it('redirects internal initial admin (ID 1) to portainer.auth instead of OAuthLogoutURI', async () => {
     const { controller, $state, $window } = buildController({
       userId: 1,
-      loginMethod: LoginMethod.Password,
-      transitionParams: { error: 'Session expired' },
+      isOAuthLogin: false,
     });
 
     await controller.logoutAsync();
 
     expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
-    expect($window.location.href).toBe('');
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
+    expect(dispatchCacheRefreshEvent).toHaveBeenCalled();
+    expect(cleanReturnUrl).toHaveBeenCalled();
   });
 
-  it('should send a password session with no loaded user details to the login page', async () => {
-    const { controller, $state, $window } = buildController({ loginMethod: LoginMethod.Password });
+  it('redirects internal non-admin user (ID > 1) to portainer.auth instead of OAuthLogoutURI', async () => {
+    const { controller, $state, $window } = buildController({
+      userId: 2,
+      isOAuthLogin: false,
+    });
 
     await controller.logoutAsync();
 
     expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
-    expect($window.location.href).toBe('');
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
   });
 
-  it('should send an OAuth session of the initial admin to the OAuth logout URL', async () => {
-    const { controller, $state, $window } = buildController({ userId: 1, loginMethod: LoginMethod.OAuth });
-
-    await controller.logoutAsync();
-
-    expect($window.location.href).toBe(OAUTH_LOGOUT_URI);
-    expect($state.go).not.toHaveBeenCalled();
-  });
-
-  it('should send an OAuth user to the OAuth logout URL', async () => {
-    const { controller, $state, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth });
-
-    await controller.logoutAsync();
-
-    expect($window.location.href).toBe(OAUTH_LOGOUT_URI);
-    expect($state.go).not.toHaveBeenCalled();
-  });
-
-  it('should send any session to the login page when no OAuth logout URL is set', async () => {
+  it('redirects OAuth user (ID !== 1) to OAuthLogoutURI when configured', async () => {
+    const oauthLogoutUri = 'https://login.microsoftonline.com/tenant/oauth2/v2.0/logout';
     const { controller, $state, $window } = buildController({
       userId: 2,
-      loginMethod: LoginMethod.OAuth,
+      isOAuthLogin: true,
+      oauthLogoutUri,
+    });
+
+    await controller.logoutAsync();
+
+    expect($window.location.href).toBe(oauthLogoutUri);
+    expect($state.go).not.toHaveBeenCalled();
+  });
+
+  it('redirects user ID 1 to portainer.auth even if isOAuthLogin were true', async () => {
+    const { controller, $state, $window } = buildController({
+      userId: 1,
+      isOAuthLogin: true,
+    });
+
+    await controller.logoutAsync();
+
+    expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
+  });
+
+  it('redirects unauthenticated session (no user ID) to portainer.auth', async () => {
+    const { controller, $state, $window } = buildController({
+      userId: undefined,
+      isOAuthLogin: true,
+    });
+
+    await controller.logoutAsync();
+
+    expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
+  });
+
+  it('redirects OAuth user to portainer.auth when OAuthLogoutURI is not configured', async () => {
+    const { controller, $state, $window } = buildController({
+      userId: 2,
+      isOAuthLogin: true,
       oauthLogoutUri: '',
     });
 
     await controller.logoutAsync();
 
     expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
-    expect($window.location.href).toBe('');
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
   });
 
-  describe('when no login method was stored', () => {
-    it('should send the initial admin to the login page', async () => {
-      const { controller, $state, $window } = buildController({ userId: 1 });
-
-      await controller.logoutAsync();
-
-      expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
-      expect($window.location.href).toBe('');
+  it('still redirects to portainer.auth for internal user when Authentication.logout() rejects', async () => {
+    const { controller, $state, $window, LocalStorage } = buildController({
+      userId: 1,
+      isOAuthLogin: false,
+      logoutRejects: true,
+      errorParam: 'Session expired',
     });
 
-    it('should send any other user to the OAuth logout URL', async () => {
-      const { controller, $window } = buildController({ userId: 2 });
+    await expect(controller.logoutAsync()).rejects.toThrow('logout failed');
 
-      await controller.logoutAsync();
-
-      expect($window.location.href).toBe(OAUTH_LOGOUT_URI);
-    });
+    expect(LocalStorage.storeLogoutReason).toHaveBeenCalledWith('Session expired');
+    expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+    expect($window.location.href).toBe('http://localhost:9000/#!/logout');
   });
 });
