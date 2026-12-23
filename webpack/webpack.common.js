@@ -171,6 +171,11 @@ module.exports = {
           from: 'translations',
           to: 'locales',
         },
+        {
+          // Browsers also request the icon from this fixed path
+          from: path.resolve(projectRoot, 'app/assets/ico/favicon.ico'),
+          to: 'favicon.ico',
+        },
       ],
     }),
   ],
