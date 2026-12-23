@@ -34,7 +34,8 @@ export async function updateStack({
   environmentId,
   payload,
 }: UpdateStackParams): Promise<Stack> {
-  return axios.put(buildStackUrl(stackId), payload, {
+  const { data } = await axios.put<Stack>(buildStackUrl(stackId), payload, {
     params: { endpointId: environmentId },
   });
+  return data;
 }
