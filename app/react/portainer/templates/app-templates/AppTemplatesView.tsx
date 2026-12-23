@@ -46,7 +46,10 @@ export function AppTemplatesView() {
         selectedId={selectedTemplateId}
         onSelect={
           envId && hasCreateAuthQuery.authorized
-            ? (template) => setSelectedTemplateId(template.Id)
+            ? (template) => {
+                setSelectedTemplateId(template.Id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
             : undefined
         }
         disabledTypes={disabledTypes}
