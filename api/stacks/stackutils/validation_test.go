@@ -1,6 +1,7 @@
 package stackutils
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -160,6 +161,85 @@ type mockFileService struct {
 
 func (m mockFileService) GetFileContent(trustedRootPath, filePath string) ([]byte, error) {
 	return m.fileContent, nil
+}
+
+type mockMultiFileService struct {
+	portainer.FileService
+	files map[string][]byte
+}
+
+func (m mockMultiFileService) GetFileContent(trustedRootPath, filePath string) ([]byte, error) {
+	content, ok := m.files[filePath]
+	if !ok {
+		return nil, fmt.Errorf("file %q not found", filePath)
+	}
+
+	return content, nil
+}
+
+func TestValidateStackFiles_AdditionalFilesMergedBeforeValidation(t *testing.T) {
+	t.Parallel()
+
+	base := []byte("services:\n  app:\n    image: nginx:alpine\nnetworks:\n  backend: {}\n")
+	overrideNetwork := []byte("services:\n  app:\n    networks: [backend]\n")
+	overrideNoImage := []byte("services:\n  app:\n    restart: always\n")
+	overrideBindMount := []byte("services:\n  app:\n    volumes:\n      - /host/path:/container/path\n")
+	overrideUnknownNetwork := []byte("services:\n  app:\n    networks: [missing]\n")
+
+	securitySettings := &portainer.EndpointSecuritySettings{
+		AllowBindMountsForRegularUsers: false,
+	}
+
+	tests := []struct {
+		name       string
+		additional []byte
+		wantErr    string
+	}{
+		{
+			name:       "override uses a network declared in the base file",
+			additional: overrideNetwork,
+		},
+		{
+			name:       "override extends a service whose image comes from the base file",
+			additional: overrideNoImage,
+		},
+		{
+			name:       "override adding a bind mount is still rejected",
+			additional: overrideBindMount,
+			wantErr:    "bind-mount disabled for non administrator users",
+		},
+		{
+			name:       "override using an undeclared network is still rejected",
+			additional: overrideUnknownNetwork,
+			wantErr:    "undefined network",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stack := &portainer.Stack{
+				ProjectPath:     "/tmp/stack/1",
+				EntryPoint:      "docker-compose.yml",
+				AdditionalFiles: []string{"docker-compose.prod.yml"},
+			}
+
+			fileService := mockMultiFileService{
+				files: map[string][]byte{
+					"docker-compose.yml":      base,
+					"docker-compose.prod.yml": tt.additional,
+				},
+			}
+
+			err := ValidateStackFiles(t.Context(), stack, securitySettings, fileService, nil, unrestrictedNetworks)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.wantErr)
+			}
+		})
+	}
 }
 
 func (m mockFileService) FormProjectPathByVersion(projectPath string, version int, commitHash string) string {
