@@ -21,19 +21,28 @@ import (
 const allProfilesWildcard = "*"
 
 type StackFileValidationConfig struct {
-	Content          []byte
-	SecuritySettings *portainer.EndpointSecuritySettings
-	Env              map[string]string
-	WorkingDir       string
-	ProjectPath      string
-	StackName        string
-	DockerClient     *dockerclient.Client
-	NetworkAccess    *NetworkAccess
+	Content []byte
+	// AdditionalContents holds the stack's additional compose files, in order.
+	// They are merged with Content before validation, as docker compose does
+	// with multiple -f flags.
+	AdditionalContents [][]byte
+	SecuritySettings   *portainer.EndpointSecuritySettings
+	Env                map[string]string
+	WorkingDir         string
+	ProjectPath        string
+	StackName          string
+	DockerClient       *dockerclient.Client
+	NetworkAccess      *NetworkAccess
 }
 
 func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) error {
+	configFiles := []composetypes.ConfigFile{{Content: config.Content}}
+	for _, content := range config.AdditionalContents {
+		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
+	}
+
 	composeConfigDetails := composetypes.ConfigDetails{
-		ConfigFiles: []composetypes.ConfigFile{{Content: config.Content}},
+		ConfigFiles: configFiles,
 		Environment: config.Env,
 		WorkingDir:  config.WorkingDir,
 	}
@@ -495,24 +504,30 @@ func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySet
 
 	workingDir := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint))
 
+	// All files of the stack form one compose project, so they are validated
+	// together after being merged, like "docker compose -f a -f b".
+	var contents [][]byte
 	for _, file := range GetStackFilePaths(stack, false) {
 		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
 		if err != nil {
 			return errors.Wrap(err, "failed to get stack file content")
 		}
 
-		if err := IsValidStackFile(ctx, StackFileValidationConfig{
-			Content:          stackContent,
-			SecuritySettings: securitySettings,
-			Env:              env,
-			WorkingDir:       workingDir,
-			ProjectPath:      stack.ProjectPath,
-			StackName:        stack.Name,
-			DockerClient:     dockerClient,
-			NetworkAccess:    networkAccess,
-		}); err != nil {
-			return errors.Wrap(err, "stack config file is invalid")
-		}
+		contents = append(contents, stackContent)
+	}
+
+	if err := IsValidStackFile(ctx, StackFileValidationConfig{
+		Content:            contents[0],
+		AdditionalContents: contents[1:],
+		SecuritySettings:   securitySettings,
+		Env:                env,
+		WorkingDir:         workingDir,
+		ProjectPath:        stack.ProjectPath,
+		StackName:          stack.Name,
+		DockerClient:       dockerClient,
+		NetworkAccess:      networkAccess,
+	}); err != nil {
+		return errors.Wrap(err, "stack config file is invalid")
 	}
 
 	return nil
