@@ -1,9 +1,6 @@
 import angular from 'angular';
 import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.helper';
 import { cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
-import { getLoginMethod, LoginMethod } from '@/react/auth/loginMethod';
-
-const INITIAL_ADMIN_ID = 1;
 
 class LogoutController {
   /* @ngInject */
@@ -31,7 +28,8 @@ class LogoutController {
   async logoutAsync() {
     const error = this.$transition$.params().error;
     const settings = await this.SettingsService.publicSettings();
-    const isPasswordSession = this.isPasswordSession();
+    const userId = this.Authentication.getUserDetails().ID;
+    const isOAuth = this.LocalStorage.getIsOAuthLogin();
 
     try {
       await this.Authentication.logout();
@@ -41,21 +39,12 @@ class LogoutController {
 
       cleanReturnUrl();
       this.LocalStorage.storeLogoutReason(error);
-      if (settings.OAuthLogoutURI && !isPasswordSession) {
+      if (settings.OAuthLogoutURI && isOAuth && userId && userId !== 1) {
         this.$window.location.href = settings.OAuthLogoutURI;
       } else {
         this.$state.go('portainer.auth', { reload: true });
       }
     }
-  }
-
-  isPasswordSession() {
-    const loginMethod = getLoginMethod();
-    if (loginMethod) {
-      return loginMethod === LoginMethod.Password;
-    }
-
-    return this.Authentication.getUserDetails().ID === INITIAL_ADMIN_ID;
   }
 
   logout() {

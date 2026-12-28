@@ -118,8 +118,14 @@ angular.module('portainer.app').factory('LocalStorage', [
       clean: function () {
         localStorageService.clearAll();
       },
+      storeIsOAuthLogin: function (isOAuth) {
+        localStorageService.set('IS_OAUTH_LOGIN', isOAuth);
+      },
+      getIsOAuthLogin: function () {
+        return Boolean(localStorageService.get('IS_OAUTH_LOGIN'));
+      },
       cleanAuthData() {
-        localStorageService.remove('USER_ID', 'APPLICATION_STATE', 'LOGIN_STATE_UUID', 'ALLOWED_NAMESPACES');
+        localStorageService.remove('USER_ID', 'APPLICATION_STATE', 'LOGIN_STATE_UUID', 'ALLOWED_NAMESPACES', 'IS_OAUTH_LOGIN');
       },
       storeKubernetesSummaryToggle(value) {
         localStorageService.set('kubernetes_summary_expanded', value);
