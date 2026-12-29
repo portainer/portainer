@@ -27,6 +27,8 @@ import (
 )
 
 type stackGitRedeployPayload struct {
+	// Refresh the local checkout without deploying. Only valid for installed Docker stacks.
+	SkipDeployment          bool
 	RepositoryReferenceName string
 	// When true and RepositoryPassword is non-empty, stored credentials are replaced.
 	RepositoryAuthentication bool
@@ -49,8 +51,8 @@ func (payload *stackGitRedeployPayload) Validate(r *http.Request) error {
 }
 
 // @id StackGitRedeploy
-// @summary Redeploy a stack
-// @description Pull and redeploy a stack via Git
+// @summary Pull changes from Git and optionally deploy the stack
+// @description By default, deploy the latest checkout. For an installed Docker stack, set SkipDeployment to true in the request body to refresh only the saved files.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
@@ -64,7 +66,7 @@ func (payload *stackGitRedeployPayload) Validate(r *http.Request) error {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Not found"
-// @failure 409 "Conflict"
+// @failure 409 "Stack is busy or SkipDeployment was requested for a stack that is not installed"
 // @failure 500 "Server error"
 // @router /stacks/{id}/git/redeploy [put]
 func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -162,6 +164,20 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	}
 	payload.RepullImageAndRedeploy = payload.RepullImageAndRedeploy || payload.PullImage
 
+	installed := stack.Status == portainer.StackStatusInstalled
+	if payload.SkipDeployment && !installed {
+		return httperror.Conflict("Cannot pull without deploying", errors.New("stack must be installed"))
+	}
+	if installed && !payload.SkipDeployment {
+		unique, err := handler.checkUniqueStackNameInDocker(endpoint, stack.Name, stack.ID, stack.Type == portainer.DockerSwarmStack)
+		if err != nil {
+			return httperror.InternalServerError("Unable to check for name collision", err)
+		}
+		if !unique {
+			return stackExistsError(stack.Name)
+		}
+	}
+
 	gitConfig.ReferenceName = cmp.Or(payload.RepositoryReferenceName, gitConfig.ReferenceName)
 
 	if payload.Env != nil {
@@ -203,7 +219,16 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return httperror.InternalServerError("Unable to clone git repository directory", err)
 	}
 
-	defer clean()
+	checkoutSaved := false
+	defer func() {
+		if installed && !checkoutSaved {
+			if err := cloneOptions.RestoreBackup(); err != nil {
+				log.Error().Err(err).Msg("failed to restore installed checkout")
+			}
+			return
+		}
+		clean()
+	}()
 
 	newHash, err := handler.GitService.LatestCommitID(context.TODO(), gitConfig.URL, gitConfig.ReferenceName, auth.Username, auth.Password, gitConfig.TLSSkipVerify)
 	if err != nil {
@@ -223,13 +248,15 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		return httperror.BadRequest("Cannot find context user", errors.Wrap(err, "failed to fetch the user"))
 	}
-	stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{
-		RepositoryURL:   gitConfig.URL,
-		ReferenceName:   gitConfig.ReferenceName,
-		ConfigFilePath:  gitConfig.ConfigFilePath,
-		AdditionalFiles: stack.AdditionalFiles,
-		ConfigHash:      newHash,
-		SourceID:        sourceID,
+	if !payload.SkipDeployment {
+		stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{
+			RepositoryURL:   gitConfig.URL,
+			ReferenceName:   gitConfig.ReferenceName,
+			ConfigFilePath:  gitConfig.ConfigFilePath,
+			AdditionalFiles: stack.AdditionalFiles,
+			ConfigHash:      newHash,
+			SourceID:        sourceID,
+		}
 	}
 
 	stack.UpdatedBy = user.Username
@@ -262,11 +289,18 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	stackutils.PrepareStackStatusForDeployment(stack)
+	if installed || stack.AwaitingFirstDeployment {
+		postDeploy = handler.afterInitialDeployment(sourceID)
+	}
 
-	deploymentConfig, httpErr := handler.deployStack(r, stack, payload.RepullImageAndRedeploy, endpoint)
-	if httpErr != nil {
-		return httpErr
+	var deploymentConfig deployments.StackDeploymentConfiger
+	if !payload.SkipDeployment {
+		stackutils.PrepareStackStatusForDeployment(stack)
+		var httpErr *httperror.HandlerError
+		deploymentConfig, httpErr = handler.deployStack(r, stack, payload.RepullImageAndRedeploy, endpoint)
+		if httpErr != nil {
+			return httpErr
+		}
 	}
 
 	if stack.Type == portainer.KubernetesStack {
@@ -297,6 +331,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", errors.Wrap(err, "failed to update the stack"))
 	}
 
+	checkoutSaved = true
 	if deploymentConfig != nil {
 		go stackDeploy(handler.DataStore, stack.ID, deploymentConfig, postDeploy)
 	}

@@ -23,11 +23,13 @@ export interface SwarmFileContentPayload {
   /** Swarm cluster identifier */
   swarmID: string;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
   registries?: Array<RegistryId>;
 }
 
 export async function createSwarmStackFromFileContent({
   environmentId,
+  skipDeployment,
   ...payload
 }: SwarmFileContentPayload) {
   try {
@@ -35,7 +37,7 @@ export async function createSwarmStackFromFileContent({
       buildCreateUrl('swarm', 'string'),
       payload,
       {
-        params: { endpointId: environmentId },
+        params: { endpointId: environmentId, skipDeployment },
       }
     );
     return data;

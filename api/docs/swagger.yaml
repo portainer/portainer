@@ -4791,6 +4791,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/portainer.AutoUpdateSettings'
         description: The GitOps update settings of a git stack
+      AwaitingFirstDeployment:
+        description: AwaitingFirstDeployment keeps Git automation paused across failed
+          initial attempts and retries.
+        type: boolean
       CreatedBy:
         description: The username which created this stack
         example: admin
@@ -4873,7 +4877,8 @@ definitions:
       Status:
         allOf:
         - $ref: '#/definitions/portainer.StackStatus'
-        description: Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
+        description: Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error,
+          5 - installed)
         example: 1
       SwarmId:
         description: Cluster identifier of the Swarm cluster where the stack is deployed
@@ -4966,24 +4971,28 @@ definitions:
     - 2
     - 3
     - 4
+    - 5
     type: integer
     x-enum-comments:
       StackStatusActive: 1 - deployed and running
       StackStatusDeploying: 3 - deployment in progress
       StackStatusError: 4 - deployment failed
       StackStatusInactive: 2 - intentionally stopped
+      StackStatusInstalled: 5 - saved, awaiting explicit deployment
     x-enum-descriptions:
     - ""
     - 1 - deployed and running
     - 2 - intentionally stopped
     - 3 - deployment in progress
     - 4 - deployment failed
+    - 5 - saved, awaiting explicit deployment
     x-enum-varnames:
     - _
     - StackStatusActive
     - StackStatusInactive
     - StackStatusDeploying
     - StackStatusError
+    - StackStatusInstalled
   portainer.StackType:
     enum:
     - 0
@@ -6612,6 +6621,10 @@ definitions:
         description: RepullImageAndRedeploy indicates whether to force repulling images
           and redeploying the stack
         type: boolean
+      SkipDeployment:
+        description: Refresh the local checkout without deploying. Only valid for
+          installed Docker stacks.
+        type: boolean
       StackName:
         type: string
     type: object
@@ -6687,6 +6700,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/portainer.AutoUpdateSettings'
         description: The GitOps update settings of a git stack
+      AwaitingFirstDeployment:
+        description: AwaitingFirstDeployment keeps Git automation paused across failed
+          initial attempts and retries.
+        type: boolean
       CreatedBy:
         description: The username which created this stack
         example: admin
@@ -6771,7 +6788,8 @@ definitions:
       Status:
         allOf:
         - $ref: '#/definitions/portainer.StackStatus'
-        description: Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
+        description: Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error,
+          5 - installed)
         example: 1
       SwarmId:
         description: Cluster identifier of the Swarm cluster where the stack is deployed
@@ -24074,6 +24092,8 @@ paths:
           description: Permission denied
         "404":
           description: Not found
+        "409":
+          description: Stack is busy
         "500":
           description: Server error
       security:
@@ -24118,7 +24138,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Update a stack, only for file based stacks.
+        Update a file-based stack. Installed stacks are saved without deploying.
         **Access policy**: authenticated
       operationId: StackUpdate
       parameters:
@@ -24133,6 +24153,11 @@ paths:
         in: query
         name: endpointId
         type: integer
+      - description: Require an installed stack. Reject the save if it has already
+          been deployed.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Stack details
         in: body
         name: body
@@ -24200,6 +24225,8 @@ paths:
           description: Permission denied
         "404":
           description: Stack not found
+        "409":
+          description: Stack is busy
         "500":
           description: Server error
       security:
@@ -24282,6 +24309,8 @@ paths:
           description: Permission denied
         "404":
           description: Not found
+        "409":
+          description: Stack is busy or the webhook ID already exists
         "500":
           description: Server error
       security:
@@ -24295,7 +24324,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Pull and redeploy a stack via Git
+        By default, deploy the latest checkout. For an installed Docker stack, set SkipDeployment to true in the request body to refresh only the saved files.
         **Access policy**: authenticated
       operationId: StackGitRedeploy
       parameters:
@@ -24332,13 +24361,14 @@ paths:
         "404":
           description: Not found
         "409":
-          description: Conflict
+          description: Stack is busy or SkipDeployment was requested for a stack that
+            is not installed
         "500":
           description: Server error
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Redeploy a stack
+      summary: Pull changes from Git and optionally deploy the stack
       tags:
       - stacks
   /stacks/{id}/migrate:
@@ -24373,8 +24403,8 @@ paths:
         "404":
           description: Stack not found
         "409":
-          description: A stack with the same name is already running on the target
-            environment(endpoint)
+          description: Stack has not been deployed, is busy, or its name is already
+            in use on the target environment
         "500":
           description: Server error
       security:
@@ -24386,7 +24416,7 @@ paths:
   /stacks/{id}/start:
     post:
       description: |-
-        Starts a stopped Stack.
+        For an installed stack, start an asynchronous deployment from the saved files without pulling from Git. Check the stack status for the result.
         **Access policy**: authenticated
       operationId: StackStart
       parameters:
@@ -24412,13 +24442,14 @@ paths:
         "404":
           description: Not found
         "409":
-          description: Stack is already active, deploying, or in error state
+          description: Stack cannot start in its current state, is busy, or requires
+            a Git pull
         "500":
           description: Server error
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Starts a stopped Stack
+      summary: Start a stopped stack or deploy an installed stack
       tags:
       - stacks
   /stacks/{id}/stop:
@@ -24450,7 +24481,7 @@ paths:
         "404":
           description: Not found
         "409":
-          description: Conflict
+          description: Stack has not been deployed or is busy
         "500":
           description: Server error
       security:
@@ -24574,7 +24605,7 @@ paths:
       consumes:
       - multipart/form-data
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
         **Access policy**: authenticated
       operationId: StackCreateDockerStandaloneFile
       parameters:
@@ -24592,6 +24623,10 @@ paths:
         in: formData
         name: file
         type: file
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24612,7 +24647,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new compose stack from a file
+      summary: Create a Compose stack from a file
       tags:
       - stacks
   /stacks/create/standalone/repository:
@@ -24620,10 +24655,15 @@ paths:
       consumes:
       - application/json
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
+        Installation checks out the repository. Git polling and webhooks stay disabled until the first successful deployment.
         **Access policy**: authenticated
       operationId: StackCreateDockerStandaloneRepository
       parameters:
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24652,7 +24692,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new compose stack from repository
+      summary: Create a Compose stack from a Git repository
       tags:
       - stacks
   /stacks/create/standalone/string:
@@ -24660,7 +24700,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
         **Access policy**: authenticated
       operationId: StackCreateDockerStandaloneString
       parameters:
@@ -24670,6 +24710,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/stacks.composeStackFromFileContentPayload'
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24690,7 +24734,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new compose stack from a text
+      summary: Create a Compose stack from inline content
       tags:
       - stacks
   /stacks/create/swarm/file:
@@ -24698,7 +24742,7 @@ paths:
       consumes:
       - multipart/form-data
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
         **Access policy**: authenticated
       operationId: StackCreateDockerSwarmFile
       parameters:
@@ -24719,6 +24763,10 @@ paths:
         in: formData
         name: file
         type: file
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24739,7 +24787,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new swarm stack from a file
+      summary: Create a Swarm stack from a file
       tags:
       - stacks
   /stacks/create/swarm/repository:
@@ -24747,10 +24795,15 @@ paths:
       consumes:
       - application/json
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
+        Installation checks out the repository. Git polling and webhooks stay disabled until the first successful deployment.
         **Access policy**: authenticated
       operationId: StackCreateDockerSwarmRepository
       parameters:
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24779,7 +24832,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new swarm stack from a git repository
+      summary: Create a Swarm stack from a Git repository
       tags:
       - stacks
   /stacks/create/swarm/string:
@@ -24787,7 +24840,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Deploy a new stack into a Docker environment specified via the environment identifier.
+        Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
         **Access policy**: authenticated
       operationId: StackCreateDockerSwarmString
       parameters:
@@ -24797,6 +24850,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/stacks.swarmStackFromFileContentPayload'
+      - description: Save as Installed without deploying. Defaults to false.
+        in: query
+        name: skipDeployment
+        type: boolean
       - description: Identifier of the environment that will be used to deploy the
           stack
         in: query
@@ -24817,7 +24874,7 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Deploy a new swarm stack from a text
+      summary: Create a Swarm stack from inline content
       tags:
       - stacks
   /stacks/name/{name}:
@@ -24875,8 +24932,8 @@ paths:
         "400":
           description: Invalid request
         "409":
-          description: Autoupdate for the stack isn't available" or "Stack deployment
-            is already in progress
+          description: Automatic updates are unavailable, the first deployment has
+            not succeeded, or a deployment is in progress
         "500":
           description: Server error
       summary: Webhook for triggering stack updates from git

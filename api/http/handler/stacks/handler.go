@@ -23,6 +23,7 @@ import (
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/teardown"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
+	"github.com/portainer/portainer/pkg/libhttp/request"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -32,6 +33,7 @@ import (
 
 // Handler is the HTTP handler used to handle stack operations.
 type Handler struct {
+	installedMutations sync.Map
 	stackCreationMutex *sync.Mutex
 	stackDeletionMutex *sync.Mutex
 	requestBouncer     security.BouncerService
@@ -72,29 +74,57 @@ func NewHandler(bouncer security.BouncerService, teardownService teardown.Servic
 	h.Handle("/stacks/{id}",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackInspect))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDelete))).Methods(http.MethodDelete)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackDelete))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}/associate",
-		bouncer.AdminAccess(httperror.LoggerHandler(h.stackAssociate))).Methods(http.MethodPut)
+		bouncer.AdminAccess(h.stackMutation(h.stackAssociate))).Methods(http.MethodPut)
 	h.Handle("/stacks/name/{name}",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDeleteKubernetesByName))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackUpdate))).Methods(http.MethodPut)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackUpdate))).Methods(http.MethodPut)
 	h.Handle("/stacks/{id}/git",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackUpdateGit))).Methods(http.MethodPost)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackUpdateGit))).Methods(http.MethodPost)
 	h.Handle("/stacks/{id}/git/redeploy",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackGitRedeploy))).Methods(http.MethodPut)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackGitRedeploy))).Methods(http.MethodPut)
 	h.Handle("/stacks/{id}/file",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackFile))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/migrate",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackMigrate))).Methods(http.MethodPost)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackMigrate))).Methods(http.MethodPost)
 	h.Handle("/stacks/{id}/start",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackStart))).Methods(http.MethodPost)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackStart))).Methods(http.MethodPost)
 	h.Handle("/stacks/{id}/stop",
-		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackStop))).Methods(http.MethodPost)
+		bouncer.AuthenticatedAccess(h.stackMutation(h.stackStop))).Methods(http.MethodPost)
 	h.Handle("/stacks/webhooks/{webhookID}",
 		bouncer.PublicAccess(httperror.LoggerHandler(h.webhookInvoke))).Methods(http.MethodPost)
 
 	return h
+}
+
+// stackMutation protects the checkout while a request replaces files or starts
+// a deployment. Once the request returns, the persisted Deploying status guards
+// the asynchronous deployment. Unrelated stacks can still be updated in parallel.
+func (handler *Handler) stackMutation(next httperror.LoggerHandler) httperror.LoggerHandler {
+	return func(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+		id, err := request.RetrieveNumericRouteVariableValue(r, "id")
+		if err != nil {
+			return next(w, r) // Includes external stacks addressed by name.
+		}
+
+		stack, err := handler.DataStore.Stack().Read(portainer.StackID(id))
+		if err != nil {
+			return next(w, r)
+		}
+		if stack.Status == portainer.StackStatusDeploying && stack.AwaitingFirstDeployment {
+			return httperror.Conflict("Stack is busy", errors.New("initial deployment is in progress"))
+		}
+		if stack.Status != portainer.StackStatusInstalled {
+			return next(w, r)
+		}
+		if _, busy := handler.installedMutations.LoadOrStore(id, struct{}{}); busy {
+			return httperror.Conflict("Stack is busy", errors.New("another operation is in progress"))
+		}
+		defer handler.installedMutations.Delete(id)
+		return next(w, r)
+	}
 }
 
 func (handler *Handler) userCanAccessStack(securityContext *security.RestrictedRequestContext, resourceControl *portainer.ResourceControl) (bool, error) {

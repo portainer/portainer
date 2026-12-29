@@ -1408,6 +1408,7 @@ export const zPortainerStackStatus = z.union([
   z.literal(2),
   z.literal(3),
   z.literal(4),
+  z.literal(5),
 ]);
 
 export const zPortainerStackDeploymentStatus = z.object({
@@ -1831,6 +1832,7 @@ export const zPortainerCustomTemplate = z.object({
 export const zPortainerStack = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   AutoUpdate: zPortainerAutoUpdateSettings.optional(),
+  AwaitingFirstDeployment: z.boolean().optional(),
   CreatedBy: z.string().optional(),
   CreationDate: z.int().optional(),
   CurrentDeploymentInfo: zPortainerStackDeploymentInfo.optional(),
@@ -2306,6 +2308,7 @@ export const zStacksStackGitRedeployPayload = z.object({
   RepositoryReferenceName: z.string().optional(),
   RepositoryUsername: z.string().optional(),
   RepullImageAndRedeploy: z.boolean().optional(),
+  SkipDeployment: z.boolean().optional(),
   StackName: z.string().optional(),
 });
 
@@ -2333,6 +2336,7 @@ export const zStacksStackMigratePayload = z.object({
 export const zStacksStackResponse = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   AutoUpdate: zPortainerAutoUpdateSettings.optional(),
+  AwaitingFirstDeployment: z.boolean().optional(),
   CreatedBy: z.string().optional(),
   CreationDate: z.int().optional(),
   CurrentDeploymentInfo: zPortainerStackDeploymentInfo.optional(),
@@ -7229,6 +7233,7 @@ export const zStackUpdatePath = z.object({
 
 export const zStackUpdateQuery = z.object({
   endpointId: z.int().optional(),
+  skipDeployment: z.boolean().optional(),
 });
 
 /**
@@ -7391,6 +7396,7 @@ export const zStackCreateDockerStandaloneFileBody = z.object({
 });
 
 export const zStackCreateDockerStandaloneFileQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 
@@ -7406,6 +7412,7 @@ export const zStackCreateDockerStandaloneRepositoryBody =
   zStacksComposeStackFromGitRepositoryPayload;
 
 export const zStackCreateDockerStandaloneRepositoryQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 
@@ -7421,6 +7428,7 @@ export const zStackCreateDockerStandaloneStringBody =
   zStacksComposeStackFromFileContentPayload;
 
 export const zStackCreateDockerStandaloneStringQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 
@@ -7437,6 +7445,7 @@ export const zStackCreateDockerSwarmFileBody = z.object({
 });
 
 export const zStackCreateDockerSwarmFileQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 
@@ -7452,6 +7461,7 @@ export const zStackCreateDockerSwarmRepositoryBody =
   zStacksSwarmStackFromGitRepositoryPayload;
 
 export const zStackCreateDockerSwarmRepositoryQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 
@@ -7467,6 +7477,7 @@ export const zStackCreateDockerSwarmStringBody =
   zStacksSwarmStackFromFileContentPayload;
 
 export const zStackCreateDockerSwarmStringQuery = z.object({
+  skipDeployment: z.boolean().optional(),
   endpointId: z.int(),
 });
 

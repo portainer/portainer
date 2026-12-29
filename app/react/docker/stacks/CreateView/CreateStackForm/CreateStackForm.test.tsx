@@ -135,10 +135,15 @@ describe('CreateStackForm', () => {
     ).toBeVisible();
   });
 
-  it('should submit editor form successfully', async () => {
+  it.each([
+    ['Deploy the stack', null],
+    ['Install the stack', 'true'],
+  ] as const)('submits the editor with %s', async (action, skipDeployment) => {
+    let skip: string | null | undefined;
     let requestBody: unknown;
     server.use(
       http.post('/api/stacks/create/standalone/string', async ({ request }) => {
+        skip = new URL(request.url).searchParams.get('skipDeployment');
         requestBody = await request.json();
         return HttpResponse.json({
           Id: 123,
@@ -169,12 +174,13 @@ describe('CreateStackForm', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
-    const button = screen.getByRole('button', { name: /deploy the stack/i });
+    const button = screen.getByRole('button', { name: action });
     expect(button).toBeEnabled();
 
     await user.click(button);
 
     await waitFor(() => {
+      expect(skip).toBe(skipDeployment);
       expect(requestBody).toMatchObject({
         name: 'test-stack',
         stackFileContent: expect.stringContaining('version: "3"'),

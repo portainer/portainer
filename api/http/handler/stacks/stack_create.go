@@ -63,6 +63,12 @@ func (handler *Handler) stackCreate(w http.ResponseWriter, r *http.Request) *htt
 		return httperror.InternalServerError("Unable to retrieve user details from authentication token", err)
 	}
 
+	if values, ok := r.URL.Query()["skipDeployment"]; ok {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") || (values[0] == "true" && stackType == "kubernetes") {
+			return httperror.BadRequest("Invalid query parameter: skipDeployment", errors.New("expected true or false for Docker stacks"))
+		}
+	}
+
 	switch stackType {
 	case "swarm":
 		return handler.createSwarmStack(w, r, method, endpoint, tokenData.ID)

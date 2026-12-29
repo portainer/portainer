@@ -37,11 +37,13 @@ export type StandaloneGitRepositoryPayload = {
   /** ID of an existing Source. When set, repositoryUrl and authentication fields are ignored. */
   sourceId?: number;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
   registries?: Array<RegistryId>;
 };
 
 export async function createStandaloneStackFromGit({
   environmentId,
+  skipDeployment,
   ...payload
 }: StandaloneGitRepositoryPayload) {
   try {
@@ -49,7 +51,7 @@ export async function createStandaloneStackFromGit({
       buildCreateUrl('standalone', 'repository'),
       payload,
       {
-        params: { endpointId: environmentId },
+        params: { endpointId: environmentId, skipDeployment },
       }
     );
     return data;

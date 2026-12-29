@@ -104,8 +104,13 @@ func (handler *Handler) ensureUniqueComposeStackName(w http.ResponseWriter, r *h
 	isUnique, err := handler.checkUniqueStackNameInDocker(endpoint, name, 0, false)
 	if err != nil {
 		return httperror.InternalServerError("Unable to check for name collision", err)
-	} else if isUnique {
+	}
+	if isUnique {
 		return nil
+	}
+	// Installation must never clean up another stack with the same name.
+	if r.URL.Query().Get("skipDeployment") == "true" {
+		return stackExistsError(name)
 	}
 
 	stacks, err := handler.DataStore.Stack().StacksByName(name)
@@ -116,6 +121,10 @@ func (handler *Handler) ensureUniqueComposeStackName(w http.ResponseWriter, r *h
 	for _, stack := range stacks {
 		if stack.EndpointID != endpoint.ID {
 			continue
+		}
+
+		if stack.Status == portainer.StackStatusInstalled {
+			return stackExistsError(name)
 		}
 
 		if stack.Type != portainer.DockerComposeStack {
@@ -133,8 +142,8 @@ func (handler *Handler) ensureUniqueComposeStackName(w http.ResponseWriter, r *h
 }
 
 // @id StackCreateDockerStandaloneString
-// @summary Deploy a new compose stack from a text
-// @description Deploy a new stack into a Docker environment specified via the environment identifier.
+// @summary Create a Compose stack from inline content
+// @description Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
@@ -142,6 +151,7 @@ func (handler *Handler) ensureUniqueComposeStackName(w http.ResponseWriter, r *h
 // @accept json
 // @produce json
 // @param body body composeStackFromFileContentPayload true "stack config"
+// @param skipDeployment query bool false "Save as Installed without deploying. Defaults to false."
 // @param endpointId query int true "Identifier of the environment that will be used to deploy the stack"
 // @success 200 {object} portainer.Stack
 // @failure 400 "Invalid request"
@@ -172,6 +182,7 @@ func (handler *Handler) createComposeStackFromFileContent(w http.ResponseWriter,
 		handler.FileService,
 		handler.StackDeployer)
 
+	stackPayload.SkipDeployment = r.URL.Query().Get("skipDeployment") == "true"
 	stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), handler.DataStore, composeStackBuilder, &stackPayload, endpoint, userID)
 	if httpErr != nil {
 		return httpErr
@@ -248,14 +259,16 @@ func (payload *composeStackFromGitRepositoryPayload) Validate(r *http.Request) e
 }
 
 // @id StackCreateDockerStandaloneRepository
-// @summary Deploy a new compose stack from repository
-// @description Deploy a new stack into a Docker environment specified via the environment identifier.
+// @summary Create a Compose stack from a Git repository
+// @description Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
+// @description Installation checks out the repository. Git polling and webhooks stay disabled until the first successful deployment.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
 // @security jwt
 // @produce json
 // @accept json
+// @param skipDeployment query bool false "Save as Installed without deploying. Defaults to false."
 // @param endpointId query int true "Identifier of the environment that will be used to deploy the stack"
 // @param body body composeStackFromGitRepositoryPayload true "stack config"
 // @success 200 {object} portainer.Stack
@@ -324,6 +337,7 @@ func (handler *Handler) createComposeStackFromGitRepository(w http.ResponseWrite
 		handler.SourceScheduler,
 		handler.StackDeployer)
 
+	stackPayload.SkipDeployment = r.URL.Query().Get("skipDeployment") == "true"
 	stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), handler.DataStore, composeStackBuilder, &stackPayload, endpoint, userID)
 	if httpErr != nil {
 		return httpErr
@@ -370,8 +384,8 @@ func decodeRequestForm(r *http.Request) (*composeStackFromFileUploadPayload, err
 }
 
 // @id StackCreateDockerStandaloneFile
-// @summary Deploy a new compose stack from a file
-// @description Deploy a new stack into a Docker environment specified via the environment identifier.
+// @summary Create a Compose stack from a file
+// @description Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
@@ -381,6 +395,7 @@ func decodeRequestForm(r *http.Request) (*composeStackFromFileUploadPayload, err
 // @param Name formData string true "Name of the stack"
 // @param Env formData string false "Environment variables passed during deployment, represented as a JSON array [{'name': 'name', 'value': 'value'}]."
 // @param file formData file false "Stack file"
+// @param skipDeployment query bool false "Save as Installed without deploying. Defaults to false."
 // @param endpointId query int true "Identifier of the environment that will be used to deploy the stack"
 // @success 200 {object} portainer.Stack
 // @failure 400 "Invalid request"
@@ -410,6 +425,7 @@ func (handler *Handler) createComposeStackFromFileUpload(w http.ResponseWriter, 
 		handler.FileService,
 		handler.StackDeployer)
 
+	stackPayload.SkipDeployment = r.URL.Query().Get("skipDeployment") == "true"
 	stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), handler.DataStore, composeStackBuilder, &stackPayload, endpoint, userID)
 	if httpErr != nil {
 		return httpErr

@@ -30,11 +30,15 @@ const buildMethods = [editor, upload, git, customTemplate];
 export function CreateStackInnerForm({
   isSwarm = false,
   isDeploying,
+  isInstalling,
+  onAction,
   isSaved,
   webhookId,
 }: {
   isSwarm: boolean | undefined;
   isDeploying: boolean;
+  isInstalling: boolean;
+  onAction: (install: boolean) => void;
   isSaved: boolean;
   webhookId: string;
 }) {
@@ -127,12 +131,28 @@ export function CreateStackInnerForm({
         <LoadingButton
           loadingText="Deployment in progress..."
           isLoading={isDeploying}
-          disabled={!isValid}
+          disabled={!isValid || isInstalling}
+          onClick={() => onAction(false)}
           className="!ml-0"
           data-cy="create-stack-submit-btn"
         >
           Deploy the stack
         </LoadingButton>
+
+        <LoadingButton
+          color="secondary"
+          loadingText="Installing..."
+          isLoading={isInstalling}
+          disabled={!isValid || isDeploying}
+          onClick={() => onAction(true)}
+          data-cy="create-stack-install-btn"
+        >
+          Install the stack
+        </LoadingButton>
+        <p className="text-muted small mt-2">
+          Install saves the stack in Portainer. Docker resources and automatic
+          updates start only after you deploy it.
+        </p>
       </FormSection>
     </Form>
   );

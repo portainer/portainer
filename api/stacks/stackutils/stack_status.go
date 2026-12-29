@@ -14,6 +14,9 @@ const InlineDeployTimeout = time.Minute
 // (e.g. whether to undeploy before redeploying), sets Status to StackStatusDeploying, and resets the
 // DeploymentStatus history with a single deploying entry.
 func PrepareStackStatusForDeployment(stack *portainer.Stack) {
+	if stack.Status == portainer.StackStatusInstalled {
+		stack.AwaitingFirstDeployment = true
+	}
 	stack.DeploymentStartStatus = stack.Status
 	stack.Status = portainer.StackStatusDeploying
 	stack.DeploymentStatus = []portainer.StackDeploymentStatus{
@@ -35,6 +38,7 @@ func UpdateStackStatusFromDeploymentResult(stack *portainer.Stack, err error) {
 		return
 	}
 
+	stack.AwaitingFirstDeployment = false
 	stack.Status = portainer.StackStatusActive
 	stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 		Status: portainer.StackStatusActive,
@@ -43,7 +47,7 @@ func UpdateStackStatusFromDeploymentResult(stack *portainer.Stack, err error) {
 }
 
 // UpdateStackStatusFromUndeploymentResult updates a stack's status after an undeployment attempt completes.
-// On success (err == nil) the stack is marked inactive; on failure it is marked as errored with the error message recorded.
+// Success returns the stack to Inactive, or Installed if the first deployment failed.
 func UpdateStackStatusFromUndeploymentResult(stack *portainer.Stack, err error) {
 	if err != nil {
 		stack.Status = portainer.StackStatusError
@@ -53,6 +57,14 @@ func UpdateStackStatusFromUndeploymentResult(stack *portainer.Stack, err error) 
 			Message: err.Error(),
 		})
 
+		return
+	}
+
+	// After cleaning up a failed initial deployment, return to the saved state.
+	if stack.AwaitingFirstDeployment {
+		stack.Status = portainer.StackStatusInstalled
+		stack.AwaitingFirstDeployment = false
+		stack.DeploymentStatus = nil
 		return
 	}
 

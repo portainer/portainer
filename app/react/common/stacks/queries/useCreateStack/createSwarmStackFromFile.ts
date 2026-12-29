@@ -23,12 +23,14 @@ export type SwarmFileUploadPayload = {
 
   file: File;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
 
   Registries?: Array<RegistryId>;
 };
 
 export async function createSwarmStackFromFile({
   environmentId,
+  skipDeployment,
   ...payload
 }: SwarmFileUploadPayload) {
   try {
@@ -41,6 +43,7 @@ export async function createSwarmStackFromFile({
         },
         params: {
           endpointId: environmentId,
+          skipDeployment,
         },
       }
     );

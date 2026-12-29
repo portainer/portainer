@@ -294,6 +294,8 @@ function renderComponent({
           <CreateStackInnerForm
             isSwarm={false}
             isDeploying={false}
+            isInstalling={false}
+            onAction={() => {}}
             isSaved={false}
             webhookId={webhookId}
           />

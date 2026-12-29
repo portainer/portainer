@@ -71,16 +71,17 @@ export function ItemView() {
         stack={stack}
       />
       <div className="space-y-4">
-        {(!isOrphaned || isOrphanedRunning) && (
-          <>
-            {stackType === StackType.DockerCompose && (
-              <StackContainersDatatable stackName={stackName} />
-            )}
-            {stackType === StackType.DockerSwarm && (
-              <StackServicesDatatable name={stackName} />
-            )}
-          </>
-        )}
+        {stack?.Status !== StackStatus.Installed &&
+          (!isOrphaned || isOrphanedRunning) && (
+            <>
+              {stackType === StackType.DockerCompose && (
+                <StackContainersDatatable stackName={stackName} />
+              )}
+              {stackType === StackType.DockerSwarm && (
+                <StackServicesDatatable name={stackName} />
+              )}
+            </>
+          )}
         {stack && !isOrphaned && (
           <AccessControlPanel
             environmentId={stack.EndpointId}

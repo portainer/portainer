@@ -3499,6 +3499,10 @@ export type PortainerStack = {
    */
   AutoUpdate?: PortainerAutoUpdateSettings;
   /**
+   * AwaitingFirstDeployment keeps Git automation paused across failed initial attempts and retries.
+   */
+  AwaitingFirstDeployment?: boolean;
+  /**
    * The username which created this stack
    */
   CreatedBy?: string;
@@ -3568,7 +3572,7 @@ export type PortainerStack = {
   ProjectPath?: string;
   ResourceControl?: PortainerResourceControl;
   /**
-   * Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
+   * Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error, 5 - installed)
    */
   Status?: PortainerStackStatus;
   /**
@@ -3681,6 +3685,12 @@ export const PortainerStackStatus = {
    * 4 - deployment failed
    */
   STACK_STATUS_ERROR: 4,
+  /**
+   * StackStatusInstalled
+   *
+   * 5 - saved, awaiting explicit deployment
+   */
+  STACK_STATUS_INSTALLED: 5,
 } as const;
 
 export type PortainerStackStatus =
@@ -5074,6 +5084,10 @@ export type StacksStackGitRedeployPayload = {
    * RepullImageAndRedeploy indicates whether to force repulling images and redeploying the stack
    */
   RepullImageAndRedeploy?: boolean;
+  /**
+   * Refresh the local checkout without deploying. Only valid for installed Docker stacks.
+   */
+  SkipDeployment?: boolean;
   StackName?: string;
 };
 
@@ -5135,6 +5149,10 @@ export type StacksStackResponse = {
    * The GitOps update settings of a git stack
    */
   AutoUpdate?: PortainerAutoUpdateSettings;
+  /**
+   * AwaitingFirstDeployment keeps Git automation paused across failed initial attempts and retries.
+   */
+  AwaitingFirstDeployment?: boolean;
   /**
    * The username which created this stack
    */
@@ -5206,7 +5224,7 @@ export type StacksStackResponse = {
   ProjectPath?: string;
   ResourceControl?: PortainerResourceControl;
   /**
-   * Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
+   * Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error, 5 - installed)
    */
   Status?: PortainerStackStatus;
   /**
@@ -22908,6 +22926,10 @@ export type StackDeleteErrors = {
    */
   404: unknown;
   /**
+   * Stack is busy
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -22980,6 +23002,10 @@ export type StackUpdateData = {
      * Environment(endpoint) identifier the stack belongs to. It can only be used by an administrator to bind a legacy stack that has no environment recorded.
      */
     endpointId?: number;
+    /**
+     * Require an installed stack. Reject the save if it has already been deployed.
+     */
+    skipDeployment?: boolean;
   };
   url: '/stacks/{id}';
 };
@@ -23055,6 +23081,10 @@ export type StackAssociateErrors = {
    * Stack not found
    */
   404: unknown;
+  /**
+   * Stack is busy
+   */
+  409: unknown;
   /**
    * Server error
    */
@@ -23150,6 +23180,10 @@ export type StackUpdateGitErrors = {
    */
   404: unknown;
   /**
+   * Stack is busy or the webhook ID already exists
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -23199,7 +23233,7 @@ export type StackGitRedeployErrors = {
    */
   404: unknown;
   /**
-   * Conflict
+   * Stack is busy or SkipDeployment was requested for a stack that is not installed
    */
   409: unknown;
   /**
@@ -23247,7 +23281,7 @@ export type StackMigrateErrors = {
    */
   404: unknown;
   /**
-   * A stack with the same name is already running on the target environment(endpoint)
+   * Stack has not been deployed, is busy, or its name is already in use on the target environment
    */
   409: unknown;
   /**
@@ -23297,7 +23331,7 @@ export type StackStartErrors = {
    */
   404: unknown;
   /**
-   * Stack is already active, deploying, or in error state
+   * Stack cannot start in its current state, is busy, or requires a Git pull
    */
   409: unknown;
   /**
@@ -23346,7 +23380,7 @@ export type StackStopErrors = {
    */
   404: unknown;
   /**
-   * Conflict
+   * Stack has not been deployed or is busy
    */
   409: unknown;
   /**
@@ -23494,6 +23528,10 @@ export type StackCreateDockerStandaloneFileData = {
   path?: never;
   query: {
     /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
+    /**
      * Identifier of the environment that will be used to deploy the stack
      */
     endpointId: number;
@@ -23529,6 +23567,10 @@ export type StackCreateDockerStandaloneRepositoryData = {
   body: StacksComposeStackFromGitRepositoryPayload;
   path?: never;
   query: {
+    /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
     /**
      * Identifier of the environment that will be used to deploy the stack
      */
@@ -23569,6 +23611,10 @@ export type StackCreateDockerStandaloneStringData = {
   body: StacksComposeStackFromFileContentPayload;
   path?: never;
   query: {
+    /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
     /**
      * Identifier of the environment that will be used to deploy the stack
      */
@@ -23620,6 +23666,10 @@ export type StackCreateDockerSwarmFileData = {
   path?: never;
   query: {
     /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
+    /**
      * Identifier of the environment that will be used to deploy the stack
      */
     endpointId: number;
@@ -23655,6 +23705,10 @@ export type StackCreateDockerSwarmRepositoryData = {
   body: StacksSwarmStackFromGitRepositoryPayload;
   path?: never;
   query: {
+    /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
     /**
      * Identifier of the environment that will be used to deploy the stack
      */
@@ -23695,6 +23749,10 @@ export type StackCreateDockerSwarmStringData = {
   body: StacksSwarmStackFromFileContentPayload;
   path?: never;
   query: {
+    /**
+     * Save as Installed without deploying. Defaults to false.
+     */
+    skipDeployment?: boolean;
     /**
      * Identifier of the environment that will be used to deploy the stack
      */
@@ -23792,7 +23850,7 @@ export type WebhookInvokeErrors = {
    */
   400: unknown;
   /**
-   * Autoupdate for the stack isn't available" or "Stack deployment is already in progress
+   * Automatic updates are unavailable, the first deployment has not succeeded, or a deployment is in progress
    */
   409: unknown;
   /**

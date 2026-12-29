@@ -10,6 +10,8 @@ import {
 } from '@/react/portainer/environments/types';
 import { Authorized, useAuthorizations } from '@/react/hooks/useUser';
 
+import { LoadingButton } from '@@/buttons';
+import { FormSection } from '@@/form-components/FormSection';
 import { CodeEditor } from '@@/CodeEditor';
 import { StackEnvironmentVariablesPanel } from '@@/form-components/EnvironmentVariablesFieldset';
 import { FormActions } from '@@/form-components/FormActions';
@@ -27,6 +29,9 @@ interface StackEditorTabInnerProps {
   envType: EnvironmentType;
   schema: JSONSchema7;
   isOrphaned: boolean;
+  isInstalled: boolean;
+  deployAfterSave: boolean;
+  onAction: (deploy: boolean) => void;
   versions?: Array<number>;
   stackId: Stack['Id'];
   isSaved: boolean;
@@ -41,6 +46,9 @@ export function StackEditorTabInner({
   envType,
   schema,
   isOrphaned,
+  isInstalled,
+  deployAfterSave,
+  onAction,
   versions,
   stackId,
   isSaved,
@@ -155,13 +163,38 @@ export function StackEditorTabInner({
       </Authorized>
 
       <Authorized authorizations="PortainerStackUpdate">
-        <FormActions
-          isValid={isValid && !isDeployDisabled}
-          isLoading={isSubmitting}
-          loadingText="Deployment in progress..."
-          submitLabel="Update the stack"
-          data-cy="stack-deploy-button"
-        />
+        {isInstalled ? (
+          <FormSection title="Actions">
+            <LoadingButton
+              className="!ml-0"
+              color="secondary"
+              disabled={!isValid || isDeployDisabled || isSubmitting}
+              isLoading={isSubmitting && !deployAfterSave}
+              loadingText="Saving..."
+              onClick={() => onAction(false)}
+              data-cy="stack-save-button"
+            >
+              Save changes
+            </LoadingButton>
+            <LoadingButton
+              disabled={!isValid || isDeployDisabled || isSubmitting}
+              isLoading={isSubmitting && deployAfterSave}
+              loadingText="Deploying..."
+              onClick={() => onAction(true)}
+              data-cy="stack-deploy-button"
+            >
+              Deploy the stack
+            </LoadingButton>
+          </FormSection>
+        ) : (
+          <FormActions
+            isValid={isValid && !isDeployDisabled}
+            isLoading={isSubmitting}
+            loadingText="Deployment in progress..."
+            submitLabel="Update the stack"
+            data-cy="stack-deploy-button"
+          />
+        )}
       </Authorized>
     </Form>
   );

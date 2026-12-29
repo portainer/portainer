@@ -6,6 +6,7 @@ import (
 
 // StackPayload contains all the fields for creating a stack with all kinds of methods
 type StackPayload struct {
+	SkipDeployment bool
 	// Name of the stack
 	Name string `example:"myStack" validate:"required"`
 	// Swarm cluster identifier

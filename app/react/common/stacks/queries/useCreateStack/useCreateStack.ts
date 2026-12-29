@@ -40,6 +40,7 @@ type BasePayload = {
 };
 
 type DockerBasePayload = BasePayload & {
+  skipDeployment?: boolean;
   env?: Array<Pair>;
   accessControl: AccessControlFormData;
 };
@@ -181,6 +182,7 @@ function createSwarmStack({ method, payload }: SwarmCreatePayload) {
   switch (method) {
     case 'file':
       return createSwarmStackFromFile({
+        skipDeployment: payload.skipDeployment,
         environmentId: payload.environmentId,
         file: payload.file,
         Name: payload.name,
@@ -191,6 +193,7 @@ function createSwarmStack({ method, payload }: SwarmCreatePayload) {
       });
     case 'git':
       return createSwarmStackFromGit({
+        skipDeployment: payload.skipDeployment,
         name: payload.name,
         env: payload.env,
         repositoryUrl: payload.git.RepositoryURL,
@@ -211,6 +214,7 @@ function createSwarmStack({ method, payload }: SwarmCreatePayload) {
       });
     case 'string':
       return createSwarmStackFromFileContent({
+        skipDeployment: payload.skipDeployment,
         name: payload.name,
         env: payload.env,
         environmentId: payload.environmentId,
@@ -229,6 +233,7 @@ function createStandaloneStack({ method, payload }: StandaloneCreatePayload) {
   switch (method) {
     case 'file':
       return createStandaloneStackFromFile({
+        skipDeployment: payload.skipDeployment,
         environmentId: payload.environmentId,
         file: payload.file,
         Name: payload.name,
@@ -238,6 +243,7 @@ function createStandaloneStack({ method, payload }: StandaloneCreatePayload) {
       });
     case 'git':
       return createStandaloneStackFromGit({
+        skipDeployment: payload.skipDeployment,
         name: payload.name,
         env: payload.env,
         repositoryUrl: payload.git.RepositoryURL,
@@ -257,6 +263,7 @@ function createStandaloneStack({ method, payload }: StandaloneCreatePayload) {
       });
     case 'string':
       return createStandaloneStackFromFileContent({
+        skipDeployment: payload.skipDeployment,
         name: payload.name,
         env: payload.env,
         environmentId: payload.environmentId,

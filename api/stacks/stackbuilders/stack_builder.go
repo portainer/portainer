@@ -35,13 +35,17 @@ func CreateStackBuilder(dataStore dataservices.DataStore, fileService portainer.
 	}
 }
 
-func (b *StackBuilder) setGeneralInfo(endpoint *portainer.Endpoint) {
+func (b *StackBuilder) setGeneralInfo(endpoint *portainer.Endpoint, skipDeployment bool) {
 	b.endpoint = endpoint
 	stackID := b.dataStore.Stack().GetNextIdentifier()
 	b.stack.ID = portainer.StackID(stackID)
 	b.stack.EndpointID = endpoint.ID
 	now := time.Now().Unix()
 	b.stack.CreationDate = now
+	if skipDeployment {
+		b.stack.Status = portainer.StackStatusInstalled
+		return
+	}
 	stackutils.PrepareStackStatusForDeployment(b.stack)
 }
 
