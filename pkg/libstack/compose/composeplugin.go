@@ -20,6 +20,7 @@ import (
 	"github.com/docker/cli/cli/command"
 	cmdcompose "github.com/docker/compose/v2/cmd/compose"
 	"github.com/docker/compose/v2/pkg/api"
+	"github.com/docker/compose/v2/pkg/compose"
 	"github.com/docker/compose/v2/pkg/utils"
 	"github.com/rs/zerolog/log"
 	"github.com/sirupsen/logrus"
@@ -72,7 +73,18 @@ func (c *ComposeDeployer) withComposeService(
 
 // Deploy creates and starts containers
 func (c *ComposeDeployer) Deploy(ctx context.Context, filePaths []string, options libstack.DeployOptions) error {
-	return c.withComposeService(ctx, filePaths, options.Options, func(composeService api.Compose, project *types.Project) error {
+	deployer := *c
+	docker := &secretClient{deploymentCtx: ctx}
+	if c.SecretResolver != nil {
+		deployer.createComposeServiceFn = func(cli command.Cli, opts ...compose.Option) api.Compose {
+			docker.APIClient = cli.Client()
+			return c.createComposeServiceFn(secretCLI{Cli: cli, docker: docker}, opts...)
+		}
+	}
+	return deployer.withComposeService(ctx, filePaths, options.Options, func(composeService api.Compose, project *types.Project) error {
+		if err := docker.prepare(ctx, c.SecretResolver, project, options); err != nil {
+			return err
+		}
 		addServiceLabels(project, false, options.EdgeStackID)
 
 		project = project.WithoutUnnecessaryResources()
@@ -158,9 +170,11 @@ func (c *ComposeDeployer) Remove(ctx context.Context, projectName string, filePa
 	if err := libstack.WithCli(ctx,
 		libstack.DockerCliOptions{Host: options.Host, Registries: options.Registries},
 		func(_ context.Context, cli *command.DockerCli) error {
-			composeService := c.createComposeServiceFn(cli)
-
-			return composeService.Down(callerCtx, projectName, api.DownOptions{RemoveOrphans: true, Volumes: options.Volumes})
+			var dockerCLI command.Cli = cli
+			if c.SecretResolver != nil {
+				dockerCLI = secretCLI{Cli: cli, docker: &secretClient{APIClient: cli.Client()}}
+			}
+			return c.createComposeServiceFn(dockerCLI).Down(callerCtx, projectName, api.DownOptions{RemoveOrphans: true, Volumes: options.Volumes})
 		}); err != nil {
 		return fmt.Errorf("compose down operation failed: %w", err)
 	}

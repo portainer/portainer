@@ -84,6 +84,19 @@ describe('SettingsSidebar', () => {
       ).toBeInTheDocument();
     });
 
+    it('groups providers and secrets in the admin menu', () => {
+      renderComponent({ isPureAdmin: true, isAdmin: true });
+      expect(screen.getByTestId('portainerSidebar-secrets')).toHaveTextContent(
+        'Secrets'
+      );
+      expect(
+        screen.getByTestId('portainerSidebar-secretProviders')
+      ).toHaveTextContent('Providers');
+      expect(
+        screen.getByTestId('portainerSidebar-stackSecrets')
+      ).toHaveTextContent('Secrets');
+    });
+
     it('should render logs submenu items', () => {
       renderComponent({ isPureAdmin: true, isAdmin: true });
 

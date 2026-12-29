@@ -105,6 +105,8 @@ type Options struct {
 
 type DeployOptions struct {
 	Options
+	StackID       portainer.StackID
+	EndpointID    portainer.EndpointID
 	ForceRecreate bool
 	// AbortOnContainerExit will stop the deployment if a container exits.
 	// This is useful when running a onetime task.

@@ -2391,6 +2391,93 @@ export const zStacksUpdateSwarmStackPayload = z.object({
   StackFileContent: z.string().optional(),
 });
 
+export const zStacksecretAccessControl = z.object({
+  authorizedTeams: z.array(z.int()).optional(),
+  authorizedUsers: z.array(z.int()).optional(),
+  ownership: z.enum(['administrators', 'private', 'restricted', 'public']),
+});
+
+export const zStacksecretMetadata = z.object({
+  accessControl: zStacksecretAccessControl.optional(),
+  reference: z.string(),
+  updatedAt: z.int(),
+  version: z.int(),
+});
+
+export const zStacksecretsAccess = z.object({
+  endpointId: z.int().gte(1),
+  service: z.string(),
+  source: z.string(),
+  stackId: z.int().gte(1),
+});
+
+export const zStacksecretsDefinition = z.object({
+  accessControl: zStacksecretAccessControl.optional(),
+  basePath: z.string().optional(),
+  ca: z.string().optional(),
+  clientId: z.string().optional(),
+  environment: z.string().optional(),
+  mount: z.string().optional(),
+  name: z.string(),
+  projectId: z.string().optional(),
+  type: z.enum(['portainer', 'infisical', 'vault']),
+  url: z.string().optional(),
+});
+
+export const zStacksecretsInventory = z.object({
+  configured: z.array(zStacksecretsDefinition),
+  enabled: z.boolean(),
+  fileGrants: z.array(zStacksecretsAccess),
+  grants: z.array(zStacksecretsAccess),
+  providers: z.array(zStacksecretsDefinition),
+  revision: z.int(),
+});
+
+export const zStacksecretsCreateSecretRequest = z.object({
+  accessControl: zStacksecretAccessControl.optional(),
+  reference: z.string(),
+  value: z.string(),
+});
+
+export const zStacksecretsGrantRequest = z.object({
+  grant: zStacksecretsAccess,
+  revision: z.int(),
+});
+
+export const zStacksecretsProviderRequest = z.object({
+  credential: z.string().optional(),
+  provider: zStacksecretsDefinition,
+  revision: z.int(),
+});
+
+export const zStacksecretsRemoveProviderRequest = z.object({
+  provider: z.object({
+    name: z.string(),
+  }),
+  revision: z.int(),
+});
+
+export const zStacksecretsRemoveSecretRequest = z.object({
+  reference: z.string(),
+  version: z.int().gte(1),
+});
+
+export const zStacksecretsRotateSecretRequest = z.object({
+  accessControl: zStacksecretAccessControl.optional(),
+  reference: z.string(),
+  value: z.string().optional(),
+  version: z.int().gte(1),
+});
+
+export const zStacksecretsSecretInventory = z.object({
+  providers: z.array(z.string()),
+  secrets: z.array(zStacksecretMetadata),
+});
+
+export const zStacksecretsTestReadRequest = z.object({
+  source: z.string(),
+});
+
 export const zStatsContainerStats = z.object({
   healthy: z.int().optional(),
   running: z.int().optional(),
@@ -4542,6 +4629,10 @@ export const zKubernetesK8sSecretWriteRequest2 =
   zKubernetesK8sSecretWriteRequest;
 
 export const zKubernetesK8sServiceInfo2 = zKubernetesK8sServiceInfo;
+
+export const zStacksecretsGrantRequest2 = zStacksecretsGrantRequest;
+
+export const zStacksecretsProviderRequest2 = zStacksecretsProviderRequest;
 
 /**
  * Credentials used for authentication
@@ -7188,6 +7279,107 @@ export const zSslUpdateBody = zSslSslUpdatePayload;
  * Success
  */
 export const zSslUpdateResponse = z.void();
+
+/**
+ * Request
+ */
+export const zStackSecretDeleteBody = zStacksecretsRemoveSecretRequest;
+
+/**
+ * Success
+ */
+export const zStackSecretDeleteResponse = z.void();
+
+/**
+ * Metadata only
+ */
+export const zStackSecretListResponse = zStacksecretsSecretInventory;
+
+/**
+ * Request
+ */
+export const zStackSecretCreateBody = zStacksecretsCreateSecretRequest;
+
+/**
+ * Metadata only
+ */
+export const zStackSecretCreateResponse = zStacksecretMetadata;
+
+/**
+ * Request
+ */
+export const zStackSecretRotateBody = zStacksecretsRotateSecretRequest;
+
+/**
+ * Metadata only
+ */
+export const zStackSecretRotateResponse = zStacksecretMetadata;
+
+/**
+ * Request
+ */
+export const zStackSecretGrantDeleteBody = zStacksecretsGrantRequest2;
+
+/**
+ * Success
+ */
+export const zStackSecretGrantDeleteResponse = z.void();
+
+/**
+ * Request
+ */
+export const zStackSecretGrantCreateBody = zStacksecretsGrantRequest2;
+
+/**
+ * Success
+ */
+export const zStackSecretGrantCreateResponse = z.void();
+
+/**
+ * Request
+ */
+export const zStackSecretProviderDeleteBody =
+  zStacksecretsRemoveProviderRequest;
+
+/**
+ * Success
+ */
+export const zStackSecretProviderDeleteResponse = z.void();
+
+/**
+ * Metadata only
+ */
+export const zStackSecretProviderListResponse = zStacksecretsInventory;
+
+/**
+ * Request
+ */
+export const zStackSecretProviderCreateBody = zStacksecretsProviderRequest2;
+
+/**
+ * Success
+ */
+export const zStackSecretProviderCreateResponse = z.void();
+
+/**
+ * Request
+ */
+export const zStackSecretProviderUpdateBody = zStacksecretsProviderRequest2;
+
+/**
+ * Success
+ */
+export const zStackSecretProviderUpdateResponse = z.void();
+
+/**
+ * Request
+ */
+export const zStackSecretTestBody = zStacksecretsTestReadRequest;
+
+/**
+ * Success
+ */
+export const zStackSecretTestResponse = z.void();
 
 export const zStackListQuery = z.object({
   filters: z.string().optional(),

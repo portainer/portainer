@@ -399,6 +399,14 @@ func Test_normalizeRegistryServerAddresses(t *testing.T) {
 	}
 }
 
+func TestRejectComposeSecretBindings(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "docker-compose.yml")
+	require.NoError(t, os.WriteFile(file, []byte("services:\n  app:\n    image: nginx\n    x-portainer-secrets: {TOKEN: 'secret://prod/backend/key'}\n"), 0600))
+	_, err := getConfigDetails([]string{file}, dir, nil)
+	require.ErrorContains(t, err, "x-portainer-secrets")
+}
+
 func Test_getConfig(t *testing.T) {
 	dir := t.TempDir()
 

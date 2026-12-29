@@ -8,6 +8,8 @@ import { withUIRouter } from '@/react-tools/withUIRouter';
 import { CreateUserAccessToken } from '@/react/portainer/account/CreateAccessTokenView';
 import { EdgeComputeSettingsView } from '@/react/portainer/settings/EdgeComputeView/EdgeComputeSettingsView';
 import { InitEdgeView } from '@/react/portainer/init/InitEdgeView/InitEdgeView';
+import { StackSecretsView } from '@/react/portainer/stack-secrets/StackSecretsView';
+import { SecretProvidersView } from '@/react/portainer/stack-secrets/SecretProvidersView';
 import { SettingsView } from '@/react/portainer/settings/SettingsView/SettingsView';
 import { CreateHelmRepositoriesView } from '@/react/portainer/account/helm-repositories/CreateHelmRepositoryView';
 
@@ -60,6 +62,14 @@ export const viewsModule = angular
   .component(
     'settingsView',
     r2a(withUIRouter(withReactQuery(withCurrentUser(SettingsView))), [])
+  )
+  .component(
+    'secretProvidersView',
+    r2a(withUIRouter(withReactQuery(withCurrentUser(SecretProvidersView))), [])
+  )
+  .component(
+    'stackSecretsView',
+    r2a(withUIRouter(withReactQuery(withCurrentUser(StackSecretsView))), [])
   )
   .component(
     'createHelmRepositoryView',

@@ -16,6 +16,7 @@ LABEL org.opencontainers.image.title="Portainer" \
 
 COPY dist/mustache-templates /mustache-templates/
 COPY dist/portainer /
+COPY dist/portainer-secret-init /
 COPY dist/public /public/
 
 COPY build/docker-extension /

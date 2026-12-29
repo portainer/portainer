@@ -776,6 +776,7 @@
     "keyPath": "",
     "selfSigned": false
   },
+  "stack_secrets": null,
   "stacks": [
     {
       "AdditionalFiles": null,

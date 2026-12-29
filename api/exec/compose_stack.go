@@ -52,6 +52,8 @@ func (manager *ComposeStackManager) Up(ctx context.Context, stack *portainer.Sta
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Deploy(ctx, filePaths, libstack.DeployOptions{
+		StackID:    stack.ID,
+		EndpointID: endpoint.ID,
 		Options: libstack.Options{
 			WorkingDir:  stack.ProjectPath,
 			EnvFilePath: envFilePath,

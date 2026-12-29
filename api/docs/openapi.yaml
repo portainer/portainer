@@ -74,6 +74,15 @@ info:
     Authentication and an administrator role are both required.
 
 
+    # Compose stack secrets
+
+
+    Use HTTPS for `/stack-secrets`. Administrators manage provider definitions and ownership. Authenticated users see authorized providers and local secrets. Grant changes also require management access to the target Compose stack. Management responses never include stored secret values or provider credentials. Use the current secret `version` for rotation, ownership changes or removal. Use the catalog `revision` from `GET /stack-secrets/providers` for provider and grant changes. Refresh the relevant list after a conflict.
+
+
+    The separate `POST /stack-secrets/resolve` operation is reserved for the Linux container entrypoint. It requires a signed container credential and returns sensitive data. Keep request and response bodies out of logs.
+
+
     # Execute Docker requests
 
 
@@ -9507,6 +9516,389 @@ paths:
       summary: Update the ssl settings
       tags:
         - ssl
+  /stack-secrets:
+    delete:
+      description: >-
+        Send the current version. Unversioned grants remain active if the name
+        is reused.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretDelete
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.removeSecretRequest"
+        description: Request
+        required: true
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Remove all versions of a local secret
+      tags:
+        - stack_secrets
+    get:
+      description: >-
+        Returns Portainer provider names, unversioned references, current
+        versions and Unix update times. External providers manage their own
+        values.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretList
+      responses:
+        "200":
+          description: Metadata only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/stacksecrets.secretInventory"
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: List local secrets
+      tags:
+        - stack_secrets
+    post:
+      description: >-
+        Use an unversioned reference for a configured Portainer provider. Save
+        the returned version for the next update.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.createSecretRequest"
+        description: Request
+        required: true
+      responses:
+        "200":
+          description: Metadata only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/stacksecret.Metadata"
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Create a local secret
+      tags:
+        - stack_secrets
+    put:
+      description: >-
+        Supply the current version and a new value. Administrators may send
+        accessControl alone with the reference and version to change ownership
+        without rotating. The next unpinned startup uses the new value.
+        Previously pinned versions remain readable.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretRotate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.rotateSecretRequest"
+        description: Request
+        required: true
+      responses:
+        "200":
+          description: Metadata only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/stacksecret.Metadata"
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Rotate or change ownership of a local secret
+      tags:
+        - stack_secrets
+  /stack-secrets/grants:
+    delete:
+      description: >-
+        Send the exact grant from the catalog. Running processes keep values
+        already delivered. File-based grants are managed separately.
+
+        **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
+      operationId: StackSecretGrantDelete
+      requestBody:
+        $ref: "#/components/requestBodies/stacksecrets.grantRequest"
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Revoke a managed startup grant
+      tags:
+        - stack_secrets
+    post:
+      description: >-
+        Allow one Compose service to resolve an exact reference, including its
+        version if pinned. This does not allow offline deployment snapshots.
+
+        **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
+      operationId: StackSecretGrantCreate
+      requestBody:
+        $ref: "#/components/requestBodies/stacksecrets.grantRequest"
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Grant startup access to a secret
+      tags:
+        - stack_secrets
+  /stack-secrets/providers:
+    delete:
+      description: >-
+        Remove its service grants and local secrets first. External values stay
+        in the external system.
+
+        **Access policy**: administrator
+      operationId: StackSecretProviderDelete
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.removeProviderRequest"
+        description: Request
+        required: true
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator access required
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "422":
+          description: Provider still has grants or local secrets
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Remove a managed secret provider
+      tags:
+        - stack_secrets
+    get:
+      description: >-
+        Returns the catalog revision, managed providers and grants, plus
+        read-only server definitions and grants. Enabled indicates whether
+        managed changes are available.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretProviderList
+      responses:
+        "200":
+          description: Metadata only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/stacksecrets.Inventory"
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: List secret providers and service grants
+      tags:
+        - stack_secrets
+    post:
+      description: >-
+        Supply the current catalog revision and a unique provider name.
+        Portainer needs no credential. Vault needs a token. Infisical needs a
+        client secret.
+
+        **Access policy**: administrator
+      operationId: StackSecretProviderCreate
+      requestBody:
+        $ref: "#/components/requestBodies/stacksecrets.providerRequest"
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator access required
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Register a managed secret provider
+      tags:
+        - stack_secrets
+    put:
+      description: >-
+        Send the full definition with the same name and type. Omit the
+        credential to retain it unless the URL, CA or client ID changes.
+
+        **Access policy**: administrator
+      operationId: StackSecretProviderUpdate
+      requestBody:
+        $ref: "#/components/requestBodies/stacksecrets.providerRequest"
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator access required
+        "409":
+          description: Version or revision conflict, duplicate or missing entry
+        "500":
+          description: Storage operation failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Update a managed secret provider
+      tags:
+        - stack_secrets
+  /stack-secrets/resolve:
+    post:
+      description: >-
+        Internal HTTPS request from portainer-secret-init. The raw body is the
+        signed credential issued for one container and its exact sources. No
+        admin JWT or API key is accepted as a substitute.
+
+        The response contains sensitive base64-encoded values in binding order. Never log the body of either message.
+      operationId: StackSecretResolve
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+        description: Raw container credential, up to 128 KiB
+        required: true
+      responses:
+        "200":
+          description: Base64-encoded values
+          content:
+            application/json:
+              schema:
+                items:
+                  type: string
+                type: array
+        "400":
+          description: Unreadable or oversized credential
+        "403":
+          description: Request rejected, grant missing, container unavailable or provider
+            access denied
+        "404":
+          description: Secret or version missing
+        "503":
+          description: Provider unavailable or resolution failed
+      summary: Resolve the bindings for a running Compose container
+      tags:
+        - stack_secret_init
+  /stack-secrets/test:
+    post:
+      description: >-
+        Test an exact reference with the provider credentials without returning
+        the value. This does not check a particular service grant.
+
+        **Access policy**: authenticated, subject to provider and secret ownership
+      operationId: StackSecretTest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.testReadRequest"
+        description: Request
+        required: true
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request, unknown provider or disabled configuration
+        "401":
+          description: Authentication required
+        "403":
+          description: Access denied or provider denied access
+        "404":
+          description: Secret or version missing
+        "502":
+          description: Provider read failed
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Check provider read access
+      tags:
+        - stack_secrets
   /stacks:
     get:
       description: |-
@@ -12129,6 +12521,12 @@ tags:
   - description: Manage ssl settings
     name: ssl
     x-displayName: SSL
+  - description: Manage Compose secret providers, local secrets and service access.
+    name: stack_secrets
+    x-displayName: Stack secrets
+  - description: Internal HTTPS protocol for the Linux container entrypoint.
+    name: stack_secret_init
+    x-displayName: Container secret resolution
   - description: Manage stacks
     name: stacks
     x-displayName: Stacks
@@ -12176,6 +12574,7 @@ x-tagGroups:
       - ldap
       - motd
       - settings
+      - stack_secrets
       - status
       - system
       - ssl
@@ -12187,6 +12586,7 @@ x-tagGroups:
       - docker
       - registries
       - resource_controls
+      - stack_secret_init
       - stacks
       - webhooks
       - websocket
@@ -12271,6 +12671,20 @@ components:
           schema:
             $ref: "#/components/schemas/kubernetes.K8sServiceInfo"
       description: Service definition
+      required: true
+    stacksecrets.grantRequest:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/stacksecrets.grantRequest"
+      description: Request
+      required: true
+    stacksecrets.providerRequest:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/stacksecrets.providerRequest"
+      description: Request
       required: true
   securitySchemes:
     ApiKeyAuth:
@@ -19471,6 +19885,249 @@ components:
              web:
              image:nginx
           type: string
+      type: object
+    stacksecret.AccessControl:
+      properties:
+        authorizedTeams:
+          items:
+            type: integer
+          type: array
+        authorizedUsers:
+          items:
+            type: integer
+          type: array
+        ownership:
+          enum:
+            - administrators
+            - private
+            - restricted
+            - public
+          type: string
+      required:
+        - ownership
+      type: object
+    stacksecret.Metadata:
+      properties:
+        accessControl:
+          $ref: "#/components/schemas/stacksecret.AccessControl"
+        reference:
+          example: secret://local/apps/DB_PASSWORD
+          type: string
+        updatedAt:
+          description: Unix timestamp in seconds.
+          type: integer
+        version:
+          example: 1
+          type: integer
+      required:
+        - reference
+        - updatedAt
+        - version
+      type: object
+    stacksecrets.Access:
+      properties:
+        endpointId:
+          example: 7
+          minimum: 1
+          type: integer
+        service:
+          example: backend
+          type: string
+        source:
+          example: secret://local/apps/DB_PASSWORD
+          type: string
+        stackId:
+          example: 42
+          minimum: 1
+          type: integer
+      required:
+        - endpointId
+        - service
+        - source
+        - stackId
+      type: object
+    stacksecrets.Definition:
+      properties:
+        accessControl:
+          $ref: "#/components/schemas/stacksecret.AccessControl"
+        basePath:
+          type: string
+        ca:
+          description: Optional PEM certificate bundle for the external provider.
+          type: string
+        clientId:
+          description: Universal Auth machine identity for Infisical.
+          type: string
+        environment:
+          description: Infisical environment slug.
+          type: string
+        mount:
+          description: Required for Vault KV v2.
+          type: string
+        name:
+          description: Provider alias in secret://alias/path/key.
+          example: local
+          type: string
+        projectId:
+          description: Required for Infisical.
+          type: string
+        type:
+          enum:
+            - portainer
+            - infisical
+            - vault
+          example: portainer
+          type: string
+        url:
+          description: HTTPS base URL for Vault or Infisical.
+          type: string
+      required:
+        - name
+        - type
+      type: object
+    stacksecrets.Inventory:
+      properties:
+        configured:
+          items:
+            $ref: "#/components/schemas/stacksecrets.Definition"
+          type: array
+        enabled:
+          type: boolean
+        fileGrants:
+          items:
+            $ref: "#/components/schemas/stacksecrets.Access"
+          type: array
+        grants:
+          items:
+            $ref: "#/components/schemas/stacksecrets.Access"
+          type: array
+        providers:
+          items:
+            $ref: "#/components/schemas/stacksecrets.Definition"
+          type: array
+        revision:
+          type: integer
+      required:
+        - configured
+        - enabled
+        - fileGrants
+        - grants
+        - providers
+        - revision
+      type: object
+    stacksecrets.createSecretRequest:
+      properties:
+        accessControl:
+          $ref: "#/components/schemas/stacksecret.AccessControl"
+        reference:
+          example: secret://local/apps/DB_PASSWORD
+          type: string
+        value:
+          description: Write-only UTF-8 value, 1 to 65536 bytes.
+          format: password
+          type: string
+      required:
+        - reference
+        - value
+      type: object
+    stacksecrets.grantRequest:
+      properties:
+        grant:
+          $ref: "#/components/schemas/stacksecrets.Access"
+        revision:
+          example: 1
+          type: integer
+      required:
+        - grant
+        - revision
+      type: object
+    stacksecrets.providerRequest:
+      properties:
+        credential:
+          description: Write-only Vault token or Infisical client secret. Omit for
+            Portainer.
+          format: password
+          type: string
+        provider:
+          $ref: "#/components/schemas/stacksecrets.Definition"
+        revision:
+          example: 0
+          type: integer
+      required:
+        - provider
+        - revision
+      type: object
+    stacksecrets.removeProviderRequest:
+      properties:
+        provider:
+          properties:
+            name:
+              example: production
+              type: string
+          required:
+            - name
+          type: object
+        revision:
+          example: 2
+          type: integer
+      required:
+        - provider
+        - revision
+      type: object
+    stacksecrets.removeSecretRequest:
+      properties:
+        reference:
+          example: secret://local/apps/DB_PASSWORD
+          type: string
+        version:
+          example: 2
+          minimum: 1
+          type: integer
+      required:
+        - reference
+        - version
+      type: object
+    stacksecrets.rotateSecretRequest:
+      properties:
+        accessControl:
+          $ref: "#/components/schemas/stacksecret.AccessControl"
+        reference:
+          type: string
+        value:
+          description: Provide a new value or, for administrators, accessControl without a
+            value to keep the current version.
+          format: password
+          type: string
+        version:
+          description: Current version returned by the secret list.
+          example: 2
+          minimum: 1
+          type: integer
+      required:
+        - reference
+        - version
+      type: object
+    stacksecrets.secretInventory:
+      properties:
+        providers:
+          items:
+            type: string
+          type: array
+        secrets:
+          items:
+            $ref: "#/components/schemas/stacksecret.Metadata"
+          type: array
+      required:
+        - providers
+        - secrets
+      type: object
+    stacksecrets.testReadRequest:
+      properties:
+        source:
+          example: secret://local/apps/DB_PASSWORD
+          type: string
+      required:
+        - source
       type: object
     stats.ContainerStats:
       properties:

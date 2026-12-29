@@ -710,6 +710,39 @@ import type {
   StackMigrateData,
   StackMigrateErrors,
   StackMigrateResponses,
+  StackSecretCreateData,
+  StackSecretCreateErrors,
+  StackSecretCreateResponses,
+  StackSecretDeleteData,
+  StackSecretDeleteErrors,
+  StackSecretDeleteResponses,
+  StackSecretGrantCreateData,
+  StackSecretGrantCreateErrors,
+  StackSecretGrantCreateResponses,
+  StackSecretGrantDeleteData,
+  StackSecretGrantDeleteErrors,
+  StackSecretGrantDeleteResponses,
+  StackSecretListData,
+  StackSecretListErrors,
+  StackSecretListResponses,
+  StackSecretProviderCreateData,
+  StackSecretProviderCreateErrors,
+  StackSecretProviderCreateResponses,
+  StackSecretProviderDeleteData,
+  StackSecretProviderDeleteErrors,
+  StackSecretProviderDeleteResponses,
+  StackSecretProviderListData,
+  StackSecretProviderListErrors,
+  StackSecretProviderListResponses,
+  StackSecretProviderUpdateData,
+  StackSecretProviderUpdateErrors,
+  StackSecretProviderUpdateResponses,
+  StackSecretRotateData,
+  StackSecretRotateErrors,
+  StackSecretRotateResponses,
+  StackSecretTestData,
+  StackSecretTestErrors,
+  StackSecretTestResponses,
   StackStartData,
   StackStartErrors,
   StackStartResponses,
@@ -1403,6 +1436,26 @@ import {
   zStackMigrateBody,
   zStackMigratePath,
   zStackMigrateResponse,
+  zStackSecretCreateBody,
+  zStackSecretCreateResponse,
+  zStackSecretDeleteBody,
+  zStackSecretDeleteResponse,
+  zStackSecretGrantCreateBody,
+  zStackSecretGrantCreateResponse,
+  zStackSecretGrantDeleteBody,
+  zStackSecretGrantDeleteResponse,
+  zStackSecretListResponse,
+  zStackSecretProviderCreateBody,
+  zStackSecretProviderCreateResponse,
+  zStackSecretProviderDeleteBody,
+  zStackSecretProviderDeleteResponse,
+  zStackSecretProviderListResponse,
+  zStackSecretProviderUpdateBody,
+  zStackSecretProviderUpdateResponse,
+  zStackSecretRotateBody,
+  zStackSecretRotateResponse,
+  zStackSecretTestBody,
+  zStackSecretTestResponse,
   zStackStartPath,
   zStackStartQuery,
   zStackStartResponse,
@@ -9640,6 +9693,442 @@ export const sslUpdate = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/ssl',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Remove all versions of a local secret
+ *
+ * Send the current version. Unversioned grants remain active if the name is reused.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretDelete = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretDeleteData, ThrowOnError>
+): RequestResult<
+  StackSecretDeleteResponses,
+  StackSecretDeleteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    StackSecretDeleteResponses,
+    StackSecretDeleteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretDeleteBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretDeleteResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List local secrets
+ *
+ * Returns Portainer provider names, unversioned references, current versions and Unix update times. External providers manage their own values.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretList = <ThrowOnError extends boolean = true>(
+  options?: Options<StackSecretListData, ThrowOnError>
+): RequestResult<
+  StackSecretListResponses,
+  StackSecretListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    StackSecretListResponses,
+    StackSecretListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets',
+    ...options,
+  });
+
+/**
+ * Create a local secret
+ *
+ * Use an unversioned reference for a configured Portainer provider. Save the returned version for the next update.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretCreate = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretCreateData, ThrowOnError>
+): RequestResult<
+  StackSecretCreateResponses,
+  StackSecretCreateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackSecretCreateResponses,
+    StackSecretCreateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretCreateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretCreateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Rotate or change ownership of a local secret
+ *
+ * Supply the current version and a new value. Administrators may send accessControl alone with the reference and version to change ownership without rotating. The next unpinned startup uses the new value. Previously pinned versions remain readable.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretRotate = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretRotateData, ThrowOnError>
+): RequestResult<
+  StackSecretRotateResponses,
+  StackSecretRotateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    StackSecretRotateResponses,
+    StackSecretRotateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretRotateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretRotateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Revoke a managed startup grant
+ *
+ * Send the exact grant from the catalog. Running processes keep values already delivered. File-based grants are managed separately.
+ * **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
+ */
+export const stackSecretGrantDelete = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretGrantDeleteData, ThrowOnError>
+): RequestResult<
+  StackSecretGrantDeleteResponses,
+  StackSecretGrantDeleteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    StackSecretGrantDeleteResponses,
+    StackSecretGrantDeleteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretGrantDeleteBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretGrantDeleteResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/grants',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Grant startup access to a secret
+ *
+ * Allow one Compose service to resolve an exact reference, including its version if pinned. This does not allow offline deployment snapshots.
+ * **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
+ */
+export const stackSecretGrantCreate = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretGrantCreateData, ThrowOnError>
+): RequestResult<
+  StackSecretGrantCreateResponses,
+  StackSecretGrantCreateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackSecretGrantCreateResponses,
+    StackSecretGrantCreateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretGrantCreateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretGrantCreateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/grants',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Remove a managed secret provider
+ *
+ * Remove its service grants and local secrets first. External values stay in the external system.
+ * **Access policy**: administrator
+ */
+export const stackSecretProviderDelete = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretProviderDeleteData, ThrowOnError>
+): RequestResult<
+  StackSecretProviderDeleteResponses,
+  StackSecretProviderDeleteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    StackSecretProviderDeleteResponses,
+    StackSecretProviderDeleteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretProviderDeleteBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretProviderDeleteResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/providers',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List secret providers and service grants
+ *
+ * Returns the catalog revision, managed providers and grants, plus read-only server definitions and grants. Enabled indicates whether managed changes are available.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretProviderList = <ThrowOnError extends boolean = true>(
+  options?: Options<StackSecretProviderListData, ThrowOnError>
+): RequestResult<
+  StackSecretProviderListResponses,
+  StackSecretProviderListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    StackSecretProviderListResponses,
+    StackSecretProviderListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretProviderListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/providers',
+    ...options,
+  });
+
+/**
+ * Register a managed secret provider
+ *
+ * Supply the current catalog revision and a unique provider name. Portainer needs no credential. Vault needs a token. Infisical needs a client secret.
+ * **Access policy**: administrator
+ */
+export const stackSecretProviderCreate = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretProviderCreateData, ThrowOnError>
+): RequestResult<
+  StackSecretProviderCreateResponses,
+  StackSecretProviderCreateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackSecretProviderCreateResponses,
+    StackSecretProviderCreateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretProviderCreateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretProviderCreateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/providers',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Update a managed secret provider
+ *
+ * Send the full definition with the same name and type. Omit the credential to retain it unless the URL, CA or client ID changes.
+ * **Access policy**: administrator
+ */
+export const stackSecretProviderUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretProviderUpdateData, ThrowOnError>
+): RequestResult<
+  StackSecretProviderUpdateResponses,
+  StackSecretProviderUpdateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    StackSecretProviderUpdateResponses,
+    StackSecretProviderUpdateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretProviderUpdateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretProviderUpdateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/providers',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Check provider read access
+ *
+ * Test an exact reference with the provider credentials without returning the value. This does not check a particular service grant.
+ * **Access policy**: authenticated, subject to provider and secret ownership
+ */
+export const stackSecretTest = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretTestData, ThrowOnError>
+): RequestResult<
+  StackSecretTestResponses,
+  StackSecretTestErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackSecretTestResponses,
+    StackSecretTestErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackSecretTestBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zStackSecretTestResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stack-secrets/test',
     ...options,
     headers: {
       'Content-Type': 'application/json',

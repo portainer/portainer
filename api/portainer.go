@@ -111,6 +111,7 @@ type (
 		MaxBatchSize              *int
 		MaxBatchDelay             *time.Duration
 		SecretKeyName             *string
+		SecretProviders           *string
 		LogLevel                  *string
 		LogMode                   *string
 		KubectlShellImage         *string
