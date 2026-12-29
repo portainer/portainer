@@ -7,6 +7,7 @@ import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 import { EnvVarValues } from '@@/form-components/EnvironmentVariablesFieldset';
 
 interface DeployGitPayload {
+  SkipDeployment?: boolean;
   RepositoryReferenceName?: string;
   Env?: EnvVarValues;
   Prune?: boolean;

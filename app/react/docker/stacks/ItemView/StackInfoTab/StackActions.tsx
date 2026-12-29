@@ -52,12 +52,15 @@ export function StackActions({
     deleteStackMutation.isLoading ||
     detachFromGitMutation.isLoading;
 
+  const isInstalled = status === StackStatus.Installed;
+  const needsPull =
+    isInstalled && !!stack.GitConfig && !stack.GitConfig.ConfigHash;
   const isDeploying = status === StackStatus.Deploying;
 
   const stackId = stack.Id;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {isRegular && (
         <Authorized authorizations="PortainerStackUpdate">
           {(status === StackStatus.Active || status === StackStatus.Error) && (
@@ -72,16 +75,19 @@ export function StackActions({
               Stop this stack
             </Button>
           )}
-          {status === StackStatus.Inactive && (
+          {(isInstalled || status === StackStatus.Inactive) && (
             <Button
               icon={PlayIcon}
               color="success"
               data-cy="stack-start-btn"
               size="small"
-              disabled={isMutating}
+              disabled={isMutating || needsPull}
+              title={
+                needsPull ? 'Pull changes from Git before deploying' : undefined
+              }
               onClick={() => handleStart()}
             >
-              Start this stack
+              {isInstalled ? 'Deploy this stack' : 'Start this stack'}
             </Button>
           )}
         </Authorized>
@@ -119,7 +125,7 @@ export function StackActions({
         </Button>
       )}
 
-      {!!stack.GitConfig && !stack.FromAppTemplate && (
+      {!!stack.GitConfig && !stack.FromAppTemplate && !isDeploying && (
         <>
           <EditGitSettingsButton stack={stack} />
 
@@ -150,11 +156,20 @@ export function StackActions({
       { id: stackId, environmentId },
       {
         onError(err) {
-          notifyError('Failure', err as Error, 'Unable to start stack');
+          notifyError(
+            'Failure',
+            err as Error,
+            isInstalled ? 'Unable to deploy stack' : 'Unable to start stack'
+          );
           router.stateService.reload();
         },
         onSuccess() {
-          notifySuccess('Success', `Stack ${stack.Name} started successfully`);
+          notifySuccess(
+            'Success',
+            isInstalled
+              ? 'Stack deployment started'
+              : `Stack ${stack.Name} started successfully`
+          );
           router.stateService.reload();
         },
       }
@@ -189,7 +204,9 @@ export function StackActions({
 
   async function handleDelete() {
     const confirmed = await confirmDelete(
-      'Do you want to remove the stack? Associated services will be removed as well'
+      isInstalled
+        ? 'Delete the installed stack and its saved files?'
+        : 'Do you want to remove the stack? Associated services will be removed as well'
     );
     if (!confirmed) {
       return;
@@ -231,6 +248,7 @@ export function StackActions({
 
     detachFromGitMutation.mutate(
       {
+        skipDeployment: isInstalled || undefined,
         environmentId,
         stackId: stack.Id,
         payload: {

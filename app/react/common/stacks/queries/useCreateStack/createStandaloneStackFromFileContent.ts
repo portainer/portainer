@@ -20,11 +20,13 @@ export interface StandaloneFileContentPayload {
   /** A UUID to identify a webhook. The stack will be force updated and pull the latest image when the webhook was invoked. */
   webhook?: string;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
   registries?: Array<RegistryId>;
 }
 
 export async function createStandaloneStackFromFileContent({
   environmentId,
+  skipDeployment,
   ...payload
 }: StandaloneFileContentPayload) {
   try {
@@ -32,7 +34,7 @@ export async function createStandaloneStackFromFileContent({
       buildCreateUrl('standalone', 'string'),
       payload,
       {
-        params: { endpointId: environmentId },
+        params: { endpointId: environmentId, skipDeployment },
       }
     );
     return data;

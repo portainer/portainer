@@ -24,6 +24,7 @@ type Payload = {
 };
 
 type UpdateStackParams = {
+  skipDeployment?: boolean;
   stackId: number;
   environmentId: number;
   payload: Payload;
@@ -31,10 +32,11 @@ type UpdateStackParams = {
 
 export async function updateStack({
   stackId,
+  skipDeployment,
   environmentId,
   payload,
 }: UpdateStackParams): Promise<Stack> {
   return axios.put(buildStackUrl(stackId), payload, {
-    params: { endpointId: environmentId },
+    params: { endpointId: environmentId, skipDeployment },
   });
 }

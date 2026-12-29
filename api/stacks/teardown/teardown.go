@@ -59,6 +59,9 @@ func NewService(
 }
 
 func (s *service) RemoveResources(ctx context.Context, userID portainer.UserID, stack *portainer.Stack, endpoint *portainer.Endpoint) error {
+	if stack.Status == portainer.StackStatusInstalled {
+		return nil
+	}
 	switch stack.Type {
 	case portainer.DockerSwarmStack:
 		stack.Name = s.swarmStackManager.NormalizeStackName(stack.Name)

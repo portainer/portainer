@@ -19,11 +19,13 @@ export type StandaloneFileUploadPayload = {
   /** A UUID to identify a webhook. The stack will be force updated and pull the latest image when the webhook was invoked. */
   Webhook?: string;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
   Registries?: Array<RegistryId>;
 };
 
 export async function createStandaloneStackFromFile({
   environmentId,
+  skipDeployment,
   ...payload
 }: StandaloneFileUploadPayload) {
   try {
@@ -34,7 +36,7 @@ export async function createStandaloneStackFromFile({
         headers: {
           'Content-Type': 'multipart/form-data',
         },
-        params: { endpointId: environmentId },
+        params: { endpointId: environmentId, skipDeployment },
       }
     );
     return data;

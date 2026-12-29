@@ -72,7 +72,7 @@ func (payload *updateSwarmStackPayload) Validate(r *http.Request) error {
 
 // @id StackUpdate
 // @summary Update a stack
-// @description Update a stack, only for file based stacks.
+// @description Update a file-based stack. Installed stacks are saved without deploying.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
@@ -81,6 +81,7 @@ func (payload *updateSwarmStackPayload) Validate(r *http.Request) error {
 // @produce json
 // @param id path int true "Stack identifier"
 // @param endpointId query int false "Environment(endpoint) identifier the stack belongs to. It can only be used by an administrator to bind a legacy stack that has no environment recorded."
+// @param skipDeployment query bool false "Require an installed stack. Reject the save if it has already been deployed."
 // @param body body updateSwarmStackPayload true "Stack details"
 // @success 200 {object} portainer.Stack "Success"
 // @failure 400 "Invalid request"
@@ -131,6 +132,14 @@ func (handler *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) *htt
 	}
 
 	if deploymentConfig == nil {
+		if postDeploy != nil {
+			postDeploy(r.Context(), nil)
+		}
+		if stack.Status == portainer.StackStatusInstalled {
+			if err := handler.SourceScheduler.Reconcile(reconcileSourceID); err != nil {
+				log.Warn().Err(err).Msg("source scheduler reconcile failed after stack update")
+			}
+		}
 		return response.JSON(w, stack)
 	}
 
@@ -211,6 +220,10 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 		errMsg := "Stack editing is disabled for non-admin users"
 
 		return nil, nil, nil, httperror.Forbidden(errMsg, errors.New(errMsg))
+	}
+
+	if r.URL.Query().Get("skipDeployment") == "true" && stack.Status != portainer.StackStatusInstalled {
+		return nil, nil, nil, httperror.Conflict("Stack already changed", errors.New("only installed stacks can be saved without deployment"))
 	}
 
 	deploymentConfig, postDeploy, httpErr := handler.updateAndDeployStack(tx, r, stack, endpoint)
@@ -296,6 +309,11 @@ func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.
 		return nil, nil, httperror.InternalServerError("Unable to persist updated Compose file on disk", err)
 	}
 
+	if stack.Status == portainer.StackStatusInstalled {
+		stack.Option = &portainer.StackOption{Prune: payload.Prune}
+		return nil, handler.removeBackupAfterSave(stackFolder, stack.EntryPoint), nil
+	}
+
 	// Create compose deployment config
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
@@ -375,6 +393,11 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 		return nil, nil, httperror.InternalServerError("Unable to persist updated Compose file on disk", err)
 	}
 
+	if stack.Status == portainer.StackStatusInstalled {
+		stack.Option = &portainer.StackOption{Prune: payload.Prune}
+		return nil, handler.removeBackupAfterSave(stackFolder, stack.EntryPoint), nil
+	}
+
 	// Create swarm deployment config
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
@@ -404,13 +427,15 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 		}
 	}
 
-	postDeploy := func(context.Context, error) {
-		if err := handler.FileService.RemoveStackFileBackup(stackFolder, stack.EntryPoint); err != nil {
+	return swarmDeploymentConfig, handler.removeBackupAfterSave(stackFolder, stack.EntryPoint), nil
+}
+
+func (handler *Handler) removeBackupAfterSave(stackFolder, entryPoint string) postDeployFunc {
+	return func(context.Context, error) {
+		if err := handler.FileService.RemoveStackFileBackup(stackFolder, entryPoint); err != nil {
 			log.Warn().Err(err).Msg("remove stack file backup error")
 		}
 	}
-
-	return swarmDeploymentConfig, postDeploy, nil
 }
 
 func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, stackDeploymentConfig deployments.StackDeploymentConfiger, postDeploy postDeployFunc) {

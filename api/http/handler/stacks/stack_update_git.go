@@ -65,6 +65,7 @@ func (payload *stackGitUpdatePayload) Validate(r *http.Request) error {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Not found"
+// @failure 409 "Stack is busy or the webhook ID already exists"
 // @failure 500 "Server error"
 // @router /stacks/{id}/git [post]
 func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -173,7 +174,7 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 	}
 
 	// Record the current git config as the deployment baseline if it was never set (legacy stacks).
-	if stack.CurrentDeploymentInfo == nil {
+	if stack.Status != portainer.StackStatusInstalled && stack.CurrentDeploymentInfo == nil {
 		stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{
 			RepositoryURL:   gitConfig.URL,
 			ReferenceName:   gitConfig.ReferenceName,
@@ -182,6 +183,12 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 			ConfigHash:      gitConfig.ConfigHash,
 			SourceID:        sourceID,
 		}
+	}
+
+	if stack.Status == portainer.StackStatusInstalled && (gitConfig.ReferenceName != payload.RepositoryReferenceName ||
+		(payload.SourceID != 0 && payload.SourceID != sourceID) || (payload.RepositoryURL != "" && payload.RepositoryURL != gitConfig.URL)) {
+		// The checkout still belongs to the previous source/ref. Require a pull before deployment.
+		gitConfig.ConfigHash = ""
 	}
 
 	// Update gitConfig based on payload; the updated config is saved to Source (not stack.GitConfig).

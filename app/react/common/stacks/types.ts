@@ -29,6 +29,7 @@ export enum StackStatus {
   Inactive,
   Deploying,
   Error,
+  Installed,
 }
 
 export interface StackDeploymentStatus {

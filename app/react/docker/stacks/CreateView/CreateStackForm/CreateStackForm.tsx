@@ -29,6 +29,7 @@ export function CreateStackForm({ environmentId, isSwarm, swarmId }: Props) {
     params: { yaml },
   } = useCurrentStateAndParams();
   const createStackMutation = useCreateStack();
+  const [skipDeployment, setSkipDeployment] = useState(false);
   const { user } = useCurrentUser();
   const { isAdmin } = useIsEdgeAdmin();
   const [webhookId] = useState(() => uuidv4());
@@ -67,7 +68,9 @@ export function CreateStackForm({ environmentId, isSwarm, swarmId }: Props) {
       validateOnMount
     >
       <CreateStackInnerForm
-        isDeploying={createStackMutation.isLoading}
+        onAction={setSkipDeployment}
+        isInstalling={createStackMutation.isLoading && skipDeployment}
+        isDeploying={createStackMutation.isLoading && !skipDeployment}
         isSwarm={isSwarm}
         isSaved={createStackMutation.isSuccess}
         webhookId={webhookId}
@@ -80,6 +83,7 @@ export function CreateStackForm({ environmentId, isSwarm, swarmId }: Props) {
 
     const payload = buildCreateStackPayload({
       values,
+      skipDeployment,
       environmentId,
       stackType,
       swarmId,
@@ -88,7 +92,12 @@ export function CreateStackForm({ environmentId, isSwarm, swarmId }: Props) {
 
     createStackMutation.mutate(payload, {
       onSuccess: (stack) => {
-        notifySuccess('Success', 'Stack successfully created');
+        notifySuccess(
+          'Success',
+          skipDeployment
+            ? 'Stack installed without deployment'
+            : 'Stack successfully created'
+        );
         router.stateService.go('docker.stacks.stack', {
           name: stack.Name,
           id: stack.Id,
@@ -105,15 +114,18 @@ function buildCreateStackPayload({
   stackType,
   swarmId,
   values,
+  skipDeployment,
   webhookId,
 }: {
   values: FormValues;
+  skipDeployment: boolean;
   environmentId: EnvironmentId;
   stackType: 'swarm' | 'standalone';
   swarmId: string;
   webhookId: string;
 }): CreateStackPayload {
   const basePayload = {
+    skipDeployment: skipDeployment || undefined,
     name: values.name,
     environmentId,
     env: values.env,

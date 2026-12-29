@@ -19,6 +19,7 @@ import { columnHelper } from './helper';
 const filterOptions = [
   'Active Stacks',
   'Inactive Stacks',
+  'Installed Stacks',
   'Deploying Stacks',
   'Error Stacks',
 ] as const;
@@ -47,6 +48,8 @@ export const name = columnHelper.accessor('Name', {
     return (
       (stack.Status === StackStatus.Active &&
         filterValue.includes('Active Stacks')) ||
+      (stack.Status === StackStatus.Installed &&
+        filterValue.includes('Installed Stacks')) ||
       (stack.Status === StackStatus.Inactive &&
         filterValue.includes('Inactive Stacks')) ||
       (stack.Status === StackStatus.Deploying &&
@@ -66,6 +69,11 @@ function NameCell({
   return (
     <>
       <NameLink item={item} />
+      {isRegularStack(item) && item.Status === StackStatus.Installed && (
+        <span className="label label-info image-tag space-left ml-2">
+          Installed
+        </span>
+      )}
       {isRegularStack(item) && item.Status === StackStatus.Inactive && (
         <span className="label label-warning image-tag space-left ml-2">
           Inactive

@@ -53,6 +53,9 @@ func WorkflowPhaseToStatus(p WorkflowPhaseStatus) (portainer.SourceStatus, strin
 }
 
 func deriveStackTargetState(s portainer.Stack) WorkflowPhaseStatus {
+	if s.Status == portainer.StackStatusInstalled {
+		return WorkflowPhaseStatus{Status: StatusPaused}
+	}
 	if len(s.DeploymentStatus) == 0 {
 		return WorkflowPhaseStatus{Status: StatusHealthy}
 	}

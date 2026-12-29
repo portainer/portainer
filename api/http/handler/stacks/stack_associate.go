@@ -31,6 +31,7 @@ import (
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Stack not found"
+// @failure 409 "Stack is busy"
 // @failure 500 "Server error"
 // @router /stacks/{id}/associate [put]
 func (handler *Handler) stackAssociate(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -104,10 +105,12 @@ func (handler *Handler) stackAssociate(w http.ResponseWriter, r *http.Request) *
 	stack.EndpointID = portainer.EndpointID(endpointID)
 	stack.SwarmID = swarmId
 
-	if orphanedRunning {
-		stack.Status = portainer.StackStatusActive
-	} else {
-		stack.Status = portainer.StackStatusInactive
+	if stack.Status != portainer.StackStatusInstalled && !stack.AwaitingFirstDeployment {
+		if orphanedRunning {
+			stack.Status = portainer.StackStatusActive
+		} else {
+			stack.Status = portainer.StackStatusInactive
+		}
 	}
 
 	stack.CreationDate = time.Now().Unix()

@@ -21,7 +21,7 @@ import (
 // @param webhookID path string true "Stack identifier"
 // @success 200 "Success"
 // @failure 400 "Invalid request"
-// @failure 409 "Autoupdate for the stack isn't available" or "Stack deployment is already in progress"
+// @failure 409 "Automatic updates are unavailable, the first deployment has not succeeded, or a deployment is in progress"
 // @failure 500 "Server error"
 // @router /stacks/webhooks/{webhookID} [post]
 func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -38,6 +38,10 @@ func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *h
 		}
 
 		return httperror.NewError(statusCode, "Unable to find the stack by webhook ID", err)
+	}
+
+	if stack.Status == portainer.StackStatusInstalled || stack.AwaitingFirstDeployment {
+		return httperror.Conflict("Stack has not been deployed", errors.New("deploy the installed stack first"))
 	}
 
 	if stack.Status == portainer.StackStatusDeploying {

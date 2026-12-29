@@ -53,6 +53,11 @@ func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, de
 		return errors.WithMessagef(err, "failed to get the stack %v", stackID)
 	}
 
+	// Neither polling nor webhooks may initiate the first deployment.
+	if stack.Status == portainer.StackStatusInstalled || stack.AwaitingFirstDeployment {
+		return nil
+	}
+
 	if skipInactive && stack.Status == portainer.StackStatusInactive {
 		log.Debug().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy of an inactive stack")
 

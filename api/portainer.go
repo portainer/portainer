@@ -1297,12 +1297,14 @@ type (
 		Env []Pair `json:"Env"`
 		//
 		ResourceControl *ResourceControl `json:"ResourceControl"`
-		// Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
+		// Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error, 5 - installed)
 		Status StackStatus `json:"Status" example:"1"`
 		// DeploymentStartStatus is the stack status captured when the current
 		// deployment starts. It is used by deployment logic during the current
 		// deployment attempt and is cleared/replaced when a new deployment begins.
 		DeploymentStartStatus StackStatus `json:"DeploymentStartStatus" example:"1"`
+		// AwaitingFirstDeployment keeps Git automation paused across failed initial attempts and retries.
+		AwaitingFirstDeployment bool `json:"AwaitingFirstDeployment,omitempty"`
 		// Path on disk to the repository hosting the Stack file
 		ProjectPath string `example:"/data/compose/myStack_jpofkc0i9uo9wtx1zesuk649w"`
 		// The date in unix time when stack was created
@@ -2500,6 +2502,7 @@ const (
 	StackStatusInactive              // 2 - intentionally stopped
 	StackStatusDeploying             // 3 - deployment in progress
 	StackStatusError                 // 4 - deployment failed
+	StackStatusInstalled             // 5 - saved, awaiting explicit deployment
 )
 
 const (

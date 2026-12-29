@@ -60,6 +60,7 @@ export function StackInfoTab({
       {stack && (
         <DeploymentStatusSection
           status={stack.Status}
+          needsPull={!!stack.GitConfig && !stack.GitConfig.ConfigHash}
           deploymentStatus={stack.DeploymentStatus}
         />
       )}
@@ -106,14 +107,16 @@ export function StackInfoTab({
                   />
                 )}
 
-              {isRegular && !!stackFileContent && (
-                <StackDuplicationForm
-                  yamlError={yamlError}
-                  currentEnvironmentId={environmentId}
-                  originalFileContent={stackFileContent}
-                  stack={stack}
-                />
-              )}
+              {isRegular &&
+                status !== StackStatus.Installed &&
+                !!stackFileContent && (
+                  <StackDuplicationForm
+                    yamlError={yamlError}
+                    currentEnvironmentId={environmentId}
+                    originalFileContent={stackFileContent}
+                    stack={stack}
+                  />
+                )}
             </div>
           )}
         </>
@@ -124,11 +127,26 @@ export function StackInfoTab({
 
 function DeploymentStatusSection({
   status,
+  needsPull,
   deploymentStatus,
 }: {
   status: StackStatus;
+  needsPull: boolean;
   deploymentStatus?: StackDeploymentStatus[];
 }) {
+  if (status === StackStatus.Installed) {
+    return (
+      <FormSection title="Installed">
+        <p className="text-muted">
+          {needsPull
+            ? 'Pull changes to load the selected Git reference before deploying.'
+            : 'Deployment will use the saved files.'}{' '}
+          Automatic updates are paused until the first deployment succeeds.
+        </p>
+      </FormSection>
+    );
+  }
+
   if (status === StackStatus.Deploying) {
     return (
       <FormSection title="Deployment">

@@ -9750,7 +9750,7 @@ export const stackInspect = <ThrowOnError extends boolean = true>(
 /**
  * Update a stack
  *
- * Update a stack, only for file based stacks.
+ * Update a file-based stack. Installed stacks are saved without deploying.
  * **Access policy**: authenticated
  */
 export const stackUpdate = <ThrowOnError extends boolean = true>(
@@ -9891,9 +9891,9 @@ export const stackUpdateGit = <ThrowOnError extends boolean = true>(
   });
 
 /**
- * Redeploy a stack
+ * Pull changes from Git and optionally deploy the stack
  *
- * Pull and redeploy a stack via Git
+ * By default, deploy the latest checkout. For an installed Docker stack, set SkipDeployment to true in the request body to refresh only the saved files.
  * **Access policy**: authenticated
  */
 export const stackGitRedeploy = <ThrowOnError extends boolean = true>(
@@ -9969,9 +9969,9 @@ export const stackMigrate = <ThrowOnError extends boolean = true>(
   });
 
 /**
- * Starts a stopped Stack
+ * Start a stopped stack or deploy an installed stack
  *
- * Starts a stopped Stack.
+ * For an installed stack, start an asynchronous deployment from the saved files without pulling from Git. Check the stack status for the result.
  * **Access policy**: authenticated
  */
 export const stackStart = <ThrowOnError extends boolean = true>(
@@ -10156,9 +10156,9 @@ export const stackCreateKubernetesUrl = <ThrowOnError extends boolean = true>(
   });
 
 /**
- * Deploy a new compose stack from a file
+ * Create a Compose stack from a file
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerStandaloneFile = <
@@ -10200,9 +10200,10 @@ export const stackCreateDockerStandaloneFile = <
   });
 
 /**
- * Deploy a new compose stack from repository
+ * Create a Compose stack from a Git repository
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
+ * Installation checks out the repository. Git polling and webhooks stay disabled until the first successful deployment.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerStandaloneRepository = <
@@ -10243,9 +10244,9 @@ export const stackCreateDockerStandaloneRepository = <
   });
 
 /**
- * Deploy a new compose stack from a text
+ * Create a Compose stack from inline content
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerStandaloneString = <
@@ -10286,9 +10287,9 @@ export const stackCreateDockerStandaloneString = <
   });
 
 /**
- * Deploy a new swarm stack from a file
+ * Create a Swarm stack from a file
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerSwarmFile = <ThrowOnError extends boolean = true>(
@@ -10328,9 +10329,10 @@ export const stackCreateDockerSwarmFile = <ThrowOnError extends boolean = true>(
   });
 
 /**
- * Deploy a new swarm stack from a git repository
+ * Create a Swarm stack from a Git repository
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
+ * Installation checks out the repository. Git polling and webhooks stay disabled until the first successful deployment.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerSwarmRepository = <
@@ -10371,9 +10373,9 @@ export const stackCreateDockerSwarmRepository = <
   });
 
 /**
- * Deploy a new swarm stack from a text
+ * Create a Swarm stack from inline content
  *
- * Deploy a new stack into a Docker environment specified via the environment identifier.
+ * Deploy the stack immediately or set skipDeployment=true to save it with status Installed (5). Use the start endpoint to deploy the saved files later.
  * **Access policy**: authenticated
  */
 export const stackCreateDockerSwarmString = <

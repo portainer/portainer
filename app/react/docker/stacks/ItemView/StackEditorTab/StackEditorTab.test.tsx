@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { vi } from 'vitest';
 import { ComponentProps } from 'react';
 
+import { StackStatus } from '@/react/common/stacks/types';
 import { server } from '@/setup-tests/server';
 import { withTestQueryProvider } from '@/react/test-utils/withTestQuery';
 import { withUserProvider } from '@/react/test-utils/withUserProvider';
@@ -51,6 +52,7 @@ vi.mock('./useVersionedStackFile', () => ({
 
 vi.mock('@uirouter/react', async (importOriginal: () => Promise<object>) => ({
   ...(await importOriginal()),
+  useRouter: () => ({ stateService: { reload: vi.fn() } }),
   useCurrentStateAndParams: vi.fn(() => ({
     params: { endpointId: 5 },
   })),
@@ -150,6 +152,42 @@ describe('initial loading', () => {
 });
 
 describe('form submission', () => {
+  it.each(['Save changes', 'Deploy the stack'])(
+    'handles %s for installed stacks',
+    async (action) => {
+      const calls: string[] = [];
+      server.use(
+        http.put('/api/stacks/:id', ({ request }) => {
+          calls.push(
+            new URL(request.url).searchParams.get('skipDeployment') === 'true'
+              ? 'save'
+              : 'update'
+          );
+          return HttpResponse.json({ Status: StackStatus.Installed });
+        }),
+        http.post('/api/stacks/:id/start', () => {
+          calls.push('deploy');
+          return HttpResponse.json({ Status: StackStatus.Deploying });
+        })
+      );
+      const onSubmitSuccess = vi.fn();
+      renderComponent({
+        stack: { ...defaultProps.stack, Id: 1, Status: StackStatus.Installed },
+        onSubmitSuccess,
+      });
+      const button = await screen.findByRole('button', { name: action });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() => {
+        expect(notifyError).not.toHaveBeenCalled();
+        expect(onSubmitSuccess).toHaveBeenCalled();
+      });
+      expect(calls).toEqual(
+        action === 'Save changes' ? ['save'] : ['save', 'deploy']
+      );
+    }
+  );
+
   it('should show confirmation dialog before submitting', async () => {
     const restoreConsole = suppressConsoleLogs();
 
@@ -282,7 +320,7 @@ describe('form submission', () => {
     await waitFor(() => {
       expect(notifySuccess).toHaveBeenCalledWith(
         'Success',
-        'Stack successfully deployed'
+        'Stack deployment started'
       );
       expect(onSubmitSuccess).toHaveBeenCalled();
     });

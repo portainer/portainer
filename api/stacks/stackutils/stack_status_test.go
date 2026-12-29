@@ -90,3 +90,25 @@ func TestUpdateStackStatusFromUndeploymentResult(t *testing.T) {
 		require.Positive(t, stack.DeploymentStatus[0].Time)
 	})
 }
+
+func TestInstalledStackDeploymentLifecycle(t *testing.T) {
+	t.Parallel()
+	stack := &portainer.Stack{Status: portainer.StackStatusInstalled}
+	PrepareStackStatusForDeployment(stack)
+	UpdateStackStatusFromDeploymentResult(stack, errors.New("initial deployment failed"))
+	require.True(t, stack.AwaitingFirstDeployment)
+	require.Equal(t, portainer.StackStatusError, stack.Status)
+
+	PrepareStackStatusForDeployment(stack)
+	require.True(t, stack.AwaitingFirstDeployment)
+	UpdateStackStatusFromDeploymentResult(stack, errors.New("retry failed"))
+	UpdateStackStatusFromUndeploymentResult(stack, nil)
+	require.Equal(t, portainer.StackStatusInstalled, stack.Status)
+	require.Empty(t, stack.DeploymentStatus)
+
+	PrepareStackStatusForDeployment(stack)
+	UpdateStackStatusFromDeploymentResult(stack, nil)
+	require.False(t, stack.AwaitingFirstDeployment)
+	UpdateStackStatusFromUndeploymentResult(stack, nil)
+	require.Equal(t, portainer.StackStatusInactive, stack.Status)
+}

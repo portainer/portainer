@@ -22,8 +22,8 @@ import (
 )
 
 // @id StackStart
-// @summary Starts a stopped Stack
-// @description Starts a stopped Stack.
+// @summary Start a stopped stack or deploy an installed stack
+// @description For an installed stack, start an asynchronous deployment from the saved files without pulling from Git. Check the stack status for the result.
 // @description **Access policy**: authenticated
 // @tags stacks
 // @security ApiKeyAuth
@@ -34,7 +34,7 @@ import (
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Not found"
-// @failure 409 "Stack is already active, deploying, or in error state"
+// @failure 409 "Stack cannot start in its current state, is busy, or requires a Git pull"
 // @failure 500 "Server error"
 // @router /stacks/{id}/start [post]
 func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -130,6 +130,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
 	}
 
+	if stack.Status == portainer.StackStatusInstalled {
+		return handler.deployInstalledStack(w, r, stack, endpoint, securityContext)
+	}
+
 	var networkAccess *stackutils.NetworkAccess
 	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
 		var err error
@@ -219,4 +223,64 @@ func (handler *Handler) startStack(
 	}
 
 	return nil
+}
+
+// deployInstalledStack uses the normal deployment configuration, including file,
+// network and URL validation. A remote start assumes resources already exist.
+func (handler *Handler) deployInstalledStack(w http.ResponseWriter, r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint, securityContext *security.RestrictedRequestContext) *httperror.HandlerError {
+	config, httpErr := handler.deployStack(r, stack, stack.Type == portainer.DockerSwarmStack, endpoint)
+	if httpErr != nil {
+		return httpErr
+	}
+
+	var sourceID portainer.SourceID
+	userContext := source.NewUserContext(securityContext.User, securityContext.UserMemberships)
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		current, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+		if current.Status != portainer.StackStatusInstalled {
+			return httperror.Conflict("Stack already changed", errors.New("reload the stack before deploying"))
+		}
+		if stack.WorkflowID != 0 {
+			cfg, sid, err := loadGitConfigForStack(tx, userContext, stack.WorkflowID, stack.ID)
+			if err != nil {
+				return err
+			}
+			if cfg == nil || cfg.ConfigHash == "" {
+				return httperror.Conflict("Pull changes before deploying", errors.New("missing Git checkout for this reference"))
+			}
+			sourceID = sid
+			stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{
+				RepositoryURL:   cfg.URL,
+				ReferenceName:   cfg.ReferenceName,
+				ConfigFilePath:  cfg.ConfigFilePath,
+				AdditionalFiles: stack.AdditionalFiles,
+				ConfigHash:      cfg.ConfigHash,
+				SourceID:        sid,
+			}
+		}
+		stackutils.PrepareStackStatusForDeployment(stack)
+		if err := tx.Stack().Update(stack.ID, stack); err != nil {
+			return err
+		}
+		return fillStackGitConfig(tx, userContext, stack)
+	}); err != nil {
+		return response.TxErrorResponse(err)
+	}
+
+	go stackDeploy(handler.DataStore, stack.ID, config, handler.afterInitialDeployment(sourceID))
+	return response.JSON(w, stack)
+}
+
+func (handler *Handler) afterInitialDeployment(sourceID portainer.SourceID) postDeployFunc {
+	return func(_ context.Context, deployErr error) {
+		if deployErr != nil || sourceID == 0 {
+			return
+		}
+		if err := handler.SourceScheduler.Reconcile(sourceID); err != nil {
+			log.Warn().Err(err).Msg("source scheduler reconcile failed after initial deployment")
+		}
+	}
 }

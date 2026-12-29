@@ -25,11 +25,15 @@ type stubBuilder struct {
 	hookCalled atomic.Bool
 }
 
-func (s *stubBuilder) setGeneralInfo(_ *portainer.Endpoint) {
+func (s *stubBuilder) setGeneralInfo(_ *portainer.Endpoint, skipDeployment bool) {
 	if s.savedStack == nil {
 		return
 	}
 
+	if skipDeployment {
+		s.savedStack.Status = portainer.StackStatusInstalled
+		return
+	}
 	now := time.Now().Unix()
 	s.savedStack.Status = portainer.StackStatusDeploying
 	s.savedStack.DeploymentStatus = []portainer.StackDeploymentStatus{

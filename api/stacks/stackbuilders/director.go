@@ -14,7 +14,7 @@ import (
 
 // stackBuildProcess is the common interface shared by all stack build methods.
 type stackBuildProcess interface {
-	setGeneralInfo(endpoint *portainer.Endpoint)
+	setGeneralInfo(endpoint *portainer.Endpoint, skipDeployment bool)
 	// prepare handles all pre-save steps: sets type-specific metadata, stores
 	// files on disk, or clones the git repository.
 	prepare(ctx context.Context, payload *StackPayload, userID portainer.UserID) error
@@ -31,11 +31,12 @@ type stackBuildProcess interface {
 // *httperror.HandlerError, which could be an InternalServerError depending on
 // the error encountered during the stack build process.
 //
-// The stack is saved to DB with Status=Deploying and returned immediately.
+// SkipDeployment saves an Installed stack without running deployment or post-deploy hooks.
+// Otherwise, the stack is saved to DB with Status=Deploying and returned immediately.
 // Deployment runs in a background goroutine. The caller must poll
 // GET /stacks/{id} to track completion.
 func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, builder stackBuildProcess, payload *StackPayload, endpoint *portainer.Endpoint, userID portainer.UserID) (*portainer.Stack, *httperror.HandlerError) {
-	builder.setGeneralInfo(endpoint)
+	builder.setGeneralInfo(endpoint, payload.SkipDeployment)
 
 	defer func() { _ = builder.cleanUp() }()
 
@@ -48,7 +49,9 @@ func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, 
 		return nil, httperror.InternalServerError("Failed to save stack", err)
 	}
 
-	go deploy(dataStore, builder, stack.ID, endpoint)
+	if !payload.SkipDeployment {
+		go deploy(dataStore, builder, stack.ID, endpoint)
+	}
 
 	return stack, nil
 }
@@ -68,7 +71,7 @@ func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, 
 // Swarm and Compose deploys can run long (image pulls, etc.), so they keep using
 // BuildAndAsyncDeploy.
 func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, builder stackBuildProcess, payload *StackPayload, endpoint *portainer.Endpoint, userID portainer.UserID) (*portainer.Stack, *httperror.HandlerError) {
-	builder.setGeneralInfo(endpoint)
+	builder.setGeneralInfo(endpoint, false)
 
 	defer func() { _ = builder.cleanUp() }()
 

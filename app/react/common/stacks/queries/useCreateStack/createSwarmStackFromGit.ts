@@ -39,11 +39,13 @@ export type SwarmGitRepositoryPayload = {
   /** ID of an existing Source. When set, repositoryUrl and authentication fields are ignored. */
   sourceId?: number;
   environmentId: EnvironmentId;
+  skipDeployment?: boolean;
   registries?: Array<RegistryId>;
 };
 
 export async function createSwarmStackFromGit({
   environmentId,
+  skipDeployment,
   ...payload
 }: SwarmGitRepositoryPayload) {
   try {
@@ -51,7 +53,7 @@ export async function createSwarmStackFromGit({
       buildCreateUrl('swarm', 'repository'),
       payload,
       {
-        params: { endpointId: environmentId },
+        params: { endpointId: environmentId, skipDeployment },
       }
     );
     return data;

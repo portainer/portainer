@@ -25,8 +25,15 @@ type CloneOptions struct {
 	TLSSkipVerify bool `example:"false"`
 }
 
+func (options CloneOptions) backupPath() string { return options.ProjectPath + "-old" }
+
+// RestoreBackup replaces a new checkout when saving its metadata failed.
+func (options CloneOptions) RestoreBackup() error {
+	return filesystem.MoveDirectory(options.backupPath(), options.ProjectPath, true)
+}
+
 func CloneWithBackup(ctx context.Context, gitService portainer.GitService, fileService portainer.FileService, options CloneOptions) (clean func(), err error) {
-	backupProjectPath := options.ProjectPath + "-old"
+	backupProjectPath := options.backupPath()
 	cleanUp := false
 	cleanFn := func() {
 		if !cleanUp {
@@ -54,7 +61,7 @@ func CloneWithBackup(ctx context.Context, gitService portainer.GitService, fileS
 		options.TLSSkipVerify,
 	); err != nil {
 		cleanUp = false
-		if err := filesystem.MoveDirectory(backupProjectPath, options.ProjectPath, false); err != nil {
+		if err := options.RestoreBackup(); err != nil {
 			log.Warn().Err(err).Msg("failed restoring backup folder")
 		}
 
