@@ -41,6 +41,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/settings"
 	sslhandler "github.com/portainer/portainer/api/http/handler/ssl"
 	"github.com/portainer/portainer/api/http/handler/stacks"
+	secretadmin "github.com/portainer/portainer/api/http/handler/stacksecrets"
 	"github.com/portainer/portainer/api/http/handler/storybook"
 	"github.com/portainer/portainer/api/http/handler/system"
 	"github.com/portainer/portainer/api/http/handler/tags"
@@ -68,8 +69,10 @@ import (
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
+	"github.com/portainer/portainer/api/stacksecrets"
 	"github.com/portainer/portainer/pkg/agentidentity"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
+	spec "github.com/portainer/portainer/pkg/stacksecrets"
 
 	"github.com/rs/zerolog/log"
 )
@@ -88,6 +91,7 @@ type Server struct {
 	CryptoService               portainer.CryptoService
 	EdgeStacksService           *edgestackservice.Service
 	SignatureService            portainer.DigitalSignatureService
+	StackSecretResolver         *stacksecrets.Resolver
 	SnapshotService             portainer.SnapshotService
 	FileService                 portainer.FileService
 	DataStore                   dataservices.DataStore
@@ -329,6 +333,7 @@ func (server *Server) Start(ctx context.Context) error {
 		SettingsHandler:        settingsHandler,
 		SSLHandler:             sslHandler,
 		StackHandler:           stackHandler,
+		StackSecretHandler:     secretadmin.NewHandler(requestBouncer, server.StackSecretResolver, server.DataStore),
 		StorybookHandler:       storybookHandler,
 		SystemHandler:          systemHandler,
 		TagHandler:             tagHandler,
@@ -371,9 +376,21 @@ func (server *Server) Start(ctx context.Context) error {
 	}
 
 	log.Info().Str("bind_address", server.BindAddressHTTPS).Msg("starting HTTPS server")
+	// Machine-only endpoint, authenticated by a scoped container credential.
+	// Do not expose it on the optional plain HTTP listener.
+	httpsHandler := handler
+	if server.StackSecretResolver != nil {
+		httpsHandler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == spec.Route {
+				server.StackSecretResolver.ServeHTTP(w, req)
+				return
+			}
+			handler.ServeHTTP(w, req)
+		})
+	}
 	httpsServer := &http.Server{
 		Addr:         server.BindAddressHTTPS,
-		Handler:      handler,
+		Handler:      httpsHandler,
 		ErrorLog:     errorLogger,
 		TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)), // Disable HTTP/2
 	}

@@ -440,6 +440,32 @@ angular
         },
       };
 
+      var secretProviders = {
+        name: 'portainer.secretProviders',
+        url: '/secret-providers',
+        views: {
+          'content@': {
+            component: 'secretProvidersView',
+          },
+        },
+        data: {
+          access: AccessHeaders.Restricted,
+        },
+      };
+
+      var stackSecrets = {
+        name: 'portainer.stackSecrets',
+        url: '/stack-secrets',
+        views: {
+          'content@': {
+            component: 'stackSecretsView',
+          },
+        },
+        data: {
+          access: AccessHeaders.Restricted,
+        },
+      };
+
       var tags = {
         name: 'portainer.tags',
         url: '/tags',
@@ -508,6 +534,8 @@ angular
       $stateRegistryProvider.register(settingsAuthentication);
       $stateRegistryProvider.register(settingsEdgeCompute);
       $stateRegistryProvider.register(tags);
+      $stateRegistryProvider.register(secretProviders);
+      $stateRegistryProvider.register(stackSecrets);
       $stateRegistryProvider.register(users);
       $stateRegistryProvider.register(user);
       $stateRegistryProvider.register(createHelmRepository);

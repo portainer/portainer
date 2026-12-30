@@ -42,6 +42,12 @@ Authentication is required. Additional checks may apply to verify access to the 
 
 Authentication and an administrator role are both required.
 
+# Compose stack secrets
+
+Use HTTPS for `/stack-secrets`. Administrators manage provider definitions and ownership. Authenticated users see authorized providers and local secrets. Grant changes also require management access to the target Compose stack. Management responses never include stored secret values or provider credentials. Use the current secret `version` for rotation, ownership changes or removal. Use the catalog `revision` from `GET /stack-secrets/providers` for provider and grant changes. Refresh the relevant list after a conflict.
+
+The separate `POST /stack-secrets/resolve` operation is reserved for the Linux container entrypoint. It requires a signed container credential and returns sensitive data. Keep request and response bodies out of logs.
+
 # Execute Docker requests
 
 Portainer does not expose dedicated endpoints for managing Docker resources (create a container, remove a volume, etc).

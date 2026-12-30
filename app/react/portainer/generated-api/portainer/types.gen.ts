@@ -5338,6 +5338,135 @@ export type StacksUpdateSwarmStackPayload = {
   StackFileContent?: string;
 };
 
+export type StacksecretAccessControl = {
+  authorizedTeams?: Array<number>;
+  authorizedUsers?: Array<number>;
+  ownership: 'administrators' | 'private' | 'restricted' | 'public';
+};
+
+export type StacksecretMetadata = {
+  accessControl?: StacksecretAccessControl;
+  reference: string;
+  /**
+   * Unix timestamp in seconds.
+   */
+  updatedAt: number;
+  version: number;
+};
+
+export type StacksecretsAccess = {
+  endpointId: number;
+  service: string;
+  source: string;
+  stackId: number;
+};
+
+export type StacksecretsDefinition = {
+  accessControl?: StacksecretAccessControl;
+  basePath?: string;
+  /**
+   * Optional PEM certificate bundle for the external provider.
+   */
+  ca?: string;
+  /**
+   * Universal Auth machine identity for Infisical.
+   */
+  clientId?: string;
+  /**
+   * Infisical environment slug.
+   */
+  environment?: string;
+  /**
+   * Required for Vault KV v2.
+   */
+  mount?: string;
+  /**
+   * Provider alias in secret://alias/path/key.
+   */
+  name: string;
+  /**
+   * Required for Infisical.
+   */
+  projectId?: string;
+  type: 'portainer' | 'infisical' | 'vault';
+  /**
+   * HTTPS base URL for Vault or Infisical.
+   */
+  url?: string;
+};
+
+export type StacksecretsInventory = {
+  configured: Array<StacksecretsDefinition>;
+  enabled: boolean;
+  fileGrants: Array<StacksecretsAccess>;
+  grants: Array<StacksecretsAccess>;
+  providers: Array<StacksecretsDefinition>;
+  revision: number;
+};
+
+export type StacksecretsCreateSecretRequest = {
+  accessControl?: StacksecretAccessControl;
+  reference: string;
+  /**
+   * Write-only UTF-8 value, 1 to 65536 bytes.
+   */
+  value: string;
+};
+
+export type StacksecretsGrantRequest = {
+  grant: StacksecretsAccess;
+  revision: number;
+};
+
+export type StacksecretsProviderRequest = {
+  /**
+   * Write-only Vault token or Infisical client secret. Omit for Portainer.
+   */
+  credential?: string;
+  provider: StacksecretsDefinition;
+  revision: number;
+};
+
+export type StacksecretsRemoveProviderRequest = {
+  provider: {
+    name: string;
+  };
+  revision: number;
+};
+
+export type StacksecretsRemoveSecretRequest = {
+  reference: string;
+  version: number;
+};
+
+export type StacksecretsRevokeRequest = {
+  grant?: StacksecretsAccess;
+  grants?: Array<StacksecretsAccess>;
+  revision: number;
+};
+
+export type StacksecretsRotateSecretRequest = {
+  accessControl?: StacksecretAccessControl;
+  reference: string;
+  /**
+   * Provide a new value or, for administrators, accessControl without a value to keep the current version.
+   */
+  value?: string;
+  /**
+   * Current version returned by the secret list.
+   */
+  version: number;
+};
+
+export type StacksecretsSecretInventory = {
+  providers: Array<string>;
+  secrets: Array<StacksecretMetadata>;
+};
+
+export type StacksecretsTestReadRequest = {
+  source: string;
+};
+
 export type StatsContainerStats = {
   healthy?: number;
   running?: number;
@@ -13393,6 +13522,8 @@ export type KubernetesK8sIngressInfo2 = KubernetesK8sIngressInfo;
 export type KubernetesK8sSecretWriteRequest2 = KubernetesK8sSecretWriteRequest;
 
 export type KubernetesK8sServiceInfo2 = KubernetesK8sServiceInfo;
+
+export type StacksecretsProviderRequest2 = StacksecretsProviderRequest;
 
 export type AuthenticateUserData = {
   /**
@@ -22836,6 +22967,457 @@ export type SslUpdateResponses = {
 };
 
 export type SslUpdateResponse = SslUpdateResponses[keyof SslUpdateResponses];
+
+export type StackSecretDeleteData = {
+  /**
+   * Request
+   */
+  body: StacksecretsRemoveSecretRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets';
+};
+
+export type StackSecretDeleteErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretDeleteResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretDeleteResponse =
+  StackSecretDeleteResponses[keyof StackSecretDeleteResponses];
+
+export type StackSecretListData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets';
+};
+
+export type StackSecretListErrors = {
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretListResponses = {
+  /**
+   * Metadata only
+   */
+  200: StacksecretsSecretInventory;
+};
+
+export type StackSecretListResponse =
+  StackSecretListResponses[keyof StackSecretListResponses];
+
+export type StackSecretCreateData = {
+  /**
+   * Request
+   */
+  body: StacksecretsCreateSecretRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets';
+};
+
+export type StackSecretCreateErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretCreateResponses = {
+  /**
+   * Metadata only
+   */
+  200: StacksecretMetadata;
+};
+
+export type StackSecretCreateResponse =
+  StackSecretCreateResponses[keyof StackSecretCreateResponses];
+
+export type StackSecretRotateData = {
+  /**
+   * Request
+   */
+  body: StacksecretsRotateSecretRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets';
+};
+
+export type StackSecretRotateErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretRotateResponses = {
+  /**
+   * Metadata only
+   */
+  200: StacksecretMetadata;
+};
+
+export type StackSecretRotateResponse =
+  StackSecretRotateResponses[keyof StackSecretRotateResponses];
+
+export type StackSecretGrantDeleteData = {
+  /**
+   * Request
+   */
+  body: StacksecretsRevokeRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/grants';
+};
+
+export type StackSecretGrantDeleteErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretGrantDeleteResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretGrantDeleteResponse =
+  StackSecretGrantDeleteResponses[keyof StackSecretGrantDeleteResponses];
+
+export type StackSecretGrantCreateData = {
+  /**
+   * Request
+   */
+  body: StacksecretsGrantRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/grants';
+};
+
+export type StackSecretGrantCreateErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretGrantCreateResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretGrantCreateResponse =
+  StackSecretGrantCreateResponses[keyof StackSecretGrantCreateResponses];
+
+export type StackSecretProviderDeleteData = {
+  /**
+   * Request
+   */
+  body: StacksecretsRemoveProviderRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/providers';
+};
+
+export type StackSecretProviderDeleteErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Administrator access required
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Provider still has grants or local secrets
+   */
+  422: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretProviderDeleteResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretProviderDeleteResponse =
+  StackSecretProviderDeleteResponses[keyof StackSecretProviderDeleteResponses];
+
+export type StackSecretProviderListData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/providers';
+};
+
+export type StackSecretProviderListErrors = {
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+};
+
+export type StackSecretProviderListResponses = {
+  /**
+   * Metadata only
+   */
+  200: StacksecretsInventory;
+};
+
+export type StackSecretProviderListResponse =
+  StackSecretProviderListResponses[keyof StackSecretProviderListResponses];
+
+export type StackSecretProviderCreateData = {
+  /**
+   * Request
+   */
+  body: StacksecretsProviderRequest2;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/providers';
+};
+
+export type StackSecretProviderCreateErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Administrator access required
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretProviderCreateResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretProviderCreateResponse =
+  StackSecretProviderCreateResponses[keyof StackSecretProviderCreateResponses];
+
+export type StackSecretProviderUpdateData = {
+  /**
+   * Request
+   */
+  body: StacksecretsProviderRequest2;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/providers';
+};
+
+export type StackSecretProviderUpdateErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Administrator access required
+   */
+  403: unknown;
+  /**
+   * Version or revision conflict, duplicate or missing entry
+   */
+  409: unknown;
+  /**
+   * Storage operation failed
+   */
+  500: unknown;
+};
+
+export type StackSecretProviderUpdateResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretProviderUpdateResponse =
+  StackSecretProviderUpdateResponses[keyof StackSecretProviderUpdateResponses];
+
+export type StackSecretTestData = {
+  /**
+   * Request
+   */
+  body: StacksecretsTestReadRequest;
+  path?: never;
+  query?: never;
+  url: '/stack-secrets/test';
+};
+
+export type StackSecretTestErrors = {
+  /**
+   * Invalid request, unknown provider or disabled configuration
+   */
+  400: unknown;
+  /**
+   * Authentication required
+   */
+  401: unknown;
+  /**
+   * Access denied or provider denied access
+   */
+  403: unknown;
+  /**
+   * Secret or version missing
+   */
+  404: unknown;
+  /**
+   * Provider read failed
+   */
+  502: unknown;
+};
+
+export type StackSecretTestResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type StackSecretTestResponse =
+  StackSecretTestResponses[keyof StackSecretTestResponses];
 
 export type StackListData = {
   body?: never;

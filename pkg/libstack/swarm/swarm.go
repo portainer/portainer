@@ -13,6 +13,7 @@ import (
 
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/pkg/libstack"
+	spec "github.com/portainer/portainer/pkg/stacksecrets"
 
 	"github.com/containerd/errdefs"
 	"github.com/distribution/reference"
@@ -741,6 +742,9 @@ func getConfigDetails(filePaths []string, workingDir string, env []string) (comp
 		config, err := composeloader.ParseYAML(bytes)
 		if err != nil {
 			return details, err
+		}
+		if spec.HasBindings(config) {
+			return details, errors.New("x-portainer-secrets requires a Docker Compose stack, Swarm is unsupported")
 		}
 
 		// env_file paths are authored relative to the compose file's directory, but are resolved

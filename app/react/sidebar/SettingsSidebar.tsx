@@ -6,6 +6,7 @@ import {
   Radio,
   FileText,
   Bell,
+  KeyRound,
 } from 'lucide-react';
 
 import { usePublicSettings } from '@/react/portainer/settings/queries';
@@ -113,7 +114,32 @@ export function SettingsSidebar({
             icon={Radio}
             data-cy="portainerSidebar-registries"
           />
+        </>
+      )}
+      <SidebarParent
+        label="Secrets"
+        to="portainer.secretProviders"
+        pathOptions={{ includePaths: ['portainer.stackSecrets'] }}
+        icon={KeyRound}
+        data-cy="portainerSidebar-secrets"
+        listId="portainer-secrets"
+      >
+        <SidebarItem
+          label="Providers"
+          to="portainer.secretProviders"
+          isSubMenu
+          data-cy="portainerSidebar-secretProviders"
+        />
+        <SidebarItem
+          label="Secrets"
+          to="portainer.stackSecrets"
+          isSubMenu
+          data-cy="portainerSidebar-stackSecrets"
+        />
+      </SidebarParent>
 
+      {isPureAdmin && (
+        <>
           {isBE && (
             <SidebarItem
               to="portainer.licenses"

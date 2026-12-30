@@ -64,6 +64,10 @@ if [ "$PLATFORM" = "darwin" ]; then
 fi
 
 BINARY_NAME="portainer"
+if [ "$PLATFORM" = "linux" ]; then
+  GOOS=linux GOARCH=${ARCH} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+    -o ../dist/portainer-secret-init ./cmd/portainer-secret-init/
+fi
 if [ "$PLATFORM" = "windows" ]; then
   BINARY_NAME="portainer.exe"
 fi

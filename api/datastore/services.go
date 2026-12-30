@@ -30,6 +30,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/dataservices/ssl"
 	"github.com/portainer/portainer/api/dataservices/stack"
+	"github.com/portainer/portainer/api/dataservices/stacksecret"
 	"github.com/portainer/portainer/api/dataservices/tag"
 	"github.com/portainer/portainer/api/dataservices/team"
 	"github.com/portainer/portainer/api/dataservices/teammembership"
@@ -86,6 +87,9 @@ type Store struct {
 }
 
 func (store *Store) initServices() error {
+	if err := store.connection.SetServiceName(stacksecret.Bucket); err != nil {
+		return err
+	}
 	allowListService, err := allowlist.NewService(store.connection)
 	if err != nil {
 		return err
@@ -435,6 +439,7 @@ type storeExport struct {
 	SSLSettings        portainer.SSLSettings          `json:"ssl,omitzero"`
 	Source             []portainer.Source             `json:"sources,omitempty"`
 	Stack              []portainer.Stack              `json:"stacks,omitempty"`
+	StackSecrets       []stacksecret.Record           `json:"stack_secrets,omitempty"`
 	Tag                []portainer.Tag                `json:"tags,omitempty"`
 	TeamMembership     []portainer.TeamMembership     `json:"team_membership,omitempty"`
 	Team               []portainer.Team               `json:"teams,omitempty"`
@@ -448,6 +453,13 @@ type storeExport struct {
 
 func (store *Store) Export(filename string) (err error) {
 	backup := storeExport{}
+
+	if err := store.connection.GetAll(stacksecret.Bucket, &stacksecret.Record{}, func(obj any) (any, error) {
+		backup.StackSecrets = append(backup.StackSecrets, *obj.(*stacksecret.Record))
+		return &stacksecret.Record{}, nil
+	}); err != nil {
+		return err
+	}
 
 	if c, err := store.CustomTemplate().ReadAll(); err != nil {
 		if !store.IsErrObjectNotFound(err) {
@@ -685,6 +697,11 @@ func (store *Store) Import(filename string) (err error) {
 	err = store.Version().UpdateVersion(&backup.Version)
 	if err != nil {
 		return err
+	}
+	for _, record := range backup.StackSecrets {
+		if err := store.connection.UpdateObject(stacksecret.Bucket, []byte(record.Reference), &record); err != nil {
+			return err
+		}
 	}
 
 	for _, v := range backup.CustomTemplate {

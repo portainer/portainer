@@ -28,6 +28,8 @@ Portainer CE is updated periodically, with no guarantees on cadence, and is prov
 
 - [Deploy Portainer](https://docs.portainer.io/start/install-ce)
 - [Documentation](https://docs.portainer.io)
+- [Compose stack secrets in this build](api/stacksecrets/README.md) — resolve environment variables or files from Portainer, Infisical or HashiCorp Vault when Linux containers start.
+- [Set up a provider and share a secret across Docker hosts](api/stacksecrets/guide.md) — illustrated walkthrough with a two-host example.
 - [Contribute to the project](CONTRIBUTING.md)
 
 ## Getting help

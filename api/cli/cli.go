@@ -55,6 +55,7 @@ func CLIFlags(secretsDir string) *portainer.CLIFlags {
 		MaxBatchSize:              kingpin.Flag("max-batch-size", "Maximum size of a batch").Default(defaultMaxBatchSize).Int(),
 		MaxBatchDelay:             kingpin.Flag("max-batch-delay", "Maximum delay before a batch starts").Default(defaultMaxBatchDelay).Duration(),
 		SecretKeyName:             kingpin.Flag("secret-key-name", fmt.Sprintf("Secret key name for encryption and will be used as %s/<secret-key-name>. An absolute path is used as-is.", secretsDir)).Default(defaultSecretKeyName).String(),
+		SecretProviders:           kingpin.Flag("secret-providers", "Path to a JSON file configuring Compose secret providers and grants.").String(),
 		LogLevel:                  kingpin.Flag("log-level", "Set the minimum logging level to show").Default("INFO").Enum("DEBUG", "INFO", "WARN", "ERROR"),
 		LogMode:                   kingpin.Flag("log-mode", "Set the logging output mode").Default("PRETTY").Enum("NOCOLOR", "PRETTY", "JSON"),
 		PullLimitCheckDisabled:    kingpin.Flag("pull-limit-check-disabled", "Pull limit check").Envar(portainer.PullLimitCheckDisabledEnvVar).Default(defaultPullLimitCheckDisabled).Bool(),

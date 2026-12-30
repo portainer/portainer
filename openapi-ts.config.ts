@@ -10,7 +10,7 @@ export default defineConfig({
   parser: {
     filters: {
       tags: {
-        exclude: ['edge_agent'],
+        exclude: ['edge_agent', 'stack_secret_init'],
       },
       deprecated: false,
     },

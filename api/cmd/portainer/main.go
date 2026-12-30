@@ -49,6 +49,7 @@ import (
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacksecrets"
 	"github.com/portainer/portainer/pkg/build"
 	"github.com/portainer/portainer/pkg/featureflags"
 	"github.com/portainer/portainer/pkg/fips"
@@ -484,6 +485,29 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	reverseTunnelService.ProxyManager = proxyManager
 
 	composeDeployer := compose.NewComposeDeployer()
+	resolver, err := stacksecrets.Load(*flags.SecretProviders, dataStore.Connection(), func(ctx context.Context, scope stacksecrets.Scope, id string) bool {
+		stack, err := dataStore.Stack().Read(portainer.StackID(scope.StackID))
+		if err != nil || stack == nil || int(stack.EndpointID) != scope.EndpointID {
+			return false
+		}
+		endpoint, err := dataStore.Endpoint().Endpoint(stack.EndpointID)
+		if err != nil || endpoint == nil {
+			return false
+		}
+		client, err := dockerClientFactory.CreateClient(endpoint, "", nil)
+		if err != nil {
+			return false
+		}
+		defer client.Close()
+		ctr, err := client.ContainerInspect(ctx, id)
+		return err == nil && ctr.ID == id && ctr.State != nil && ctr.State.Running && ctr.Config != nil &&
+			ctr.Config.Labels["com.docker.compose.service"] == scope.Service &&
+			ctr.Config.Labels["com.docker.compose.project"] == stack.Name
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed initializing stack secret providers")
+	}
+	composeDeployer.SecretResolver = resolver
 
 	composeStackManager := exec.NewComposeStackManager(composeDeployer, proxyManager)
 
@@ -639,6 +663,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	}
 
 	return &http.Server{
+		StackSecretResolver:         resolver,
 		AuthorizationService:        authorizationService,
 		ReverseTunnelService:        reverseTunnelService,
 		Status:                      applicationStatus,

@@ -65,6 +65,7 @@ type Handler struct {
 	SettingsHandler        *settings.Handler
 	SSLHandler             *ssl.Handler
 	StackHandler           *stacks.Handler
+	StackSecretHandler     http.Handler
 	StorybookHandler       *storybook.Handler
 	SystemHandler          *system.Handler
 	TagHandler             *tags.Handler
@@ -81,7 +82,7 @@ type Handler struct {
 // @title PortainerCE API
 // @version 2.45.6
 // @description.markdown
-// @x-tagGroups [{"name":"Access Control","tags":["auth","roles","team_memberships","teams","users"]},{"name":"Administration","tags":["backup","ldap","motd","settings","status","system","ssl","upload"]},{"name":"Docker","tags":["templates","custom_templates","docker","registries","resource_controls","stacks","webhooks","websocket"]},{"name":"Edge Compute","tags":["edge_agent","edge_groups","edge_jobs","edge","edge_stacks"]},{"name":"Environment Management","tags":["endpoint_groups","endpoints","tags"]},{"name":"GitOps","tags":["gitops"]},{"name":"Kubernetes","tags":["helm","kubernetes"]}]
+// @x-tagGroups [{"name":"Access Control","tags":["auth","roles","team_memberships","teams","users"]},{"name":"Administration","tags":["backup","ldap","motd","settings","stack_secrets","status","system","ssl","upload"]},{"name":"Docker","tags":["templates","custom_templates","docker","registries","resource_controls","stack_secret_init","stacks","webhooks","websocket"]},{"name":"Edge Compute","tags":["edge_agent","edge_groups","edge_jobs","edge","edge_stacks"]},{"name":"Environment Management","tags":["endpoint_groups","endpoints","tags"]},{"name":"GitOps","tags":["gitops"]},{"name":"Kubernetes","tags":["helm","kubernetes"]}]
 // @termsOfService
 
 // @contact.email info@portainer.io
@@ -167,6 +168,12 @@ type Handler struct {
 // @tag.name ssl
 // @tag.description Manage ssl settings
 // @tag.x-displayName SSL
+// @tag.name stack_secrets
+// @tag.description Manage Compose secret providers, local secrets and service access.
+// @tag.x-displayName Stack secrets
+// @tag.name stack_secret_init
+// @tag.description Internal HTTPS protocol for the Linux container entrypoint.
+// @tag.x-displayName Container secret resolution
 // @tag.name stacks
 // @tag.description Manage stacks
 // @tag.x-displayName Stacks
@@ -258,6 +265,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.StripPrefix("/api", h.RoleHandler).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/settings"):
 		http.StripPrefix("/api", h.SettingsHandler).ServeHTTP(w, r)
+	case r.URL.Path == "/api/stack-secrets" || r.URL.Path == "/api/stack-secrets/providers" || r.URL.Path == "/api/stack-secrets/grants" || r.URL.Path == "/api/stack-secrets/test":
+		h.StackSecretHandler.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/stacks"):
 		http.StripPrefix("/api", h.StackHandler).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/status"):
