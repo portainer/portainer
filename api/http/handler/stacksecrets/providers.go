@@ -50,19 +50,32 @@ func (h *handler) manage(w http.ResponseWriter, req *http.Request, r *stacksecre
 	case "/api/stack-secrets/grants":
 		var p struct {
 			Revision *uint64
-			Grant    stacksecrets.Access
+			Grant    *stacksecrets.Access
+			Grants   []stacksecrets.Access
 		}
 		if !create && !remove {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return nil
 		}
-		if !decode(&p) || p.Revision == nil {
+		if !decode(&p) || p.Revision == nil || (p.Grant != nil && p.Grants != nil) {
 			return httperror.BadRequest("Invalid grant request", nil)
 		}
-		if !h.canGrant(req, p.Grant) {
-			return httperror.Forbidden("Access denied", nil)
+		if p.Grant != nil {
+			p.Grants = []stacksecrets.Access{*p.Grant}
 		}
-		err = r.ChangeAccess(*p.Revision, p.Grant, remove)
+		if len(p.Grants) == 0 || (create && p.Grant == nil) {
+			return httperror.BadRequest("Invalid grant request", nil)
+		}
+		for _, grant := range p.Grants {
+			if !h.canGrant(req, grant) {
+				return httperror.Forbidden("Access denied", nil)
+			}
+		}
+		if remove {
+			err = r.RevokeAccess(*p.Revision, p.Grants)
+		} else {
+			err = r.ChangeAccess(*p.Revision, *p.Grant, false)
+		}
 	case "/api/stack-secrets/test":
 		var p struct{ Source string }
 		if !create {

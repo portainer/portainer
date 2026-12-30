@@ -13,6 +13,10 @@ Both inventories are filtered by [ownership](README.md#ownership). Only administ
 | `GET /api/stack-secrets/providers` | `enabled` indicates whether catalog changes are available. `configured` and `fileGrants` come from server configuration. `providers` and `grants` are managed in Portainer. |
 | `GET /api/stack-secrets` | `providers` lists local store aliases. Each item in `secrets` contains `reference`, `version` and `updatedAt` in Unix seconds. |
 
+**Provider metadata** includes the optional `basePath` for both configured and managed external providers. Authorized regular users can see the base path for a shared provider. Additional managed connection settings such as the server URL and client ID are visible only to administrators.
+
+**Service access** in a stack uses the same provider inventory. Filter both `fileGrants` and `grants` by `endpointId` and `stackId`. Each entry contains the stored service and source, which can include patterns. Only entries in `grants` can be revoked through the API.
+
 **Catalog revision** applies to all managed providers and grants. Read the current `revision` before each change, including the first one when it is zero. Successful writes return HTTP 204 with no body. A configured Portainer store supplies the catalog encryption key. See [server setup](README.md#built-in-portainer-provider) if `enabled` is false.
 
 **Secret version** applies to a single local reference. Creating or rotating a value returns HTTP 200 and the new metadata. Removing a local secret returns HTTP 204. Neither inventory returns stored credentials or secret values.
@@ -141,7 +145,9 @@ Use an unversioned reference for all writes. Values must contain 1 to 65536 UTF-
 { "source": "secret://local/apps/DB_PASSWORD" }
 ```
 
-**Grant** with `POST /api/stack-secrets/grants`. **Revoke** with `DELETE /api/stack-secrets/grants` using the same grant and the latest revision. Both operations return HTTP 204. Each grant applies to one exact source. A reference with `?version=1` needs its own grant.
+For an external provider, send a concrete reference relative to its [base path](README.md#base-paths-and-references). With the Infisical definition above, send `{"source":"secret://inf/backend/token"}` to test `token` in `/applications/backend`. The test requires no catalog revision.
+
+**Grant** with `POST /api/stack-secrets/grants`. **Revoke** with `DELETE /api/stack-secrets/grants` using the same grant and the latest revision. Both operations return HTTP 204. Use the Compose service key under `services`. The service and source accept [grant patterns](README.md#grant-patterns). A reference with `?version=1` requires a grant pinned to that version.
 
 ```json
 {
@@ -152,6 +158,18 @@ Use an unversioned reference for all writes. Values must contain 1 to 65536 UTF-
     "service": "backend",
     "source": "secret://local/apps/DB_PASSWORD"
   }
+}
+```
+
+For a **bulk revocation**, send a nonempty `grants` array instead of `grant` in the DELETE body. Use the exact managed entries from the inventory. A wildcard identifies the stored rule itself. The server checks every entry before applying the selection in a single revision. If any entry is missing, duplicated or unauthorized, all grants remain unchanged. POST accepts only a single `grant`.
+
+```json
+{
+  "revision": 3,
+  "grants": [
+    { "endpointId": 7, "stackId": 42, "service": "web-*", "source": "secret://inf/apps/*" },
+    { "endpointId": 7, "stackId": 42, "service": "worker", "source": "secret://inf/apps/API_KEY" }
+  ]
 }
 ```
 

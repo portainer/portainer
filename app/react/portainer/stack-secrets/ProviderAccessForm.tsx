@@ -5,21 +5,23 @@ import { StackType } from '@/react/common/stacks/types';
 
 import { Button } from '@@/buttons';
 
-export interface Grant {
-  endpointId: number;
-  stackId: number;
-  service: string;
-  source: string;
-}
+import { Grant } from './useProviderInventory';
 
 interface Props {
   name: string;
+  allowSecretPattern: boolean;
   busy: boolean;
   onCancel(): void;
   onGrant(grant: Grant): void;
 }
 
-export function ProviderAccessForm({ name, busy, onCancel, onGrant }: Props) {
+export function ProviderAccessForm({
+  name,
+  allowSecretPattern,
+  busy,
+  onCancel,
+  onGrant,
+}: Props) {
   const { data, isLoading, isError } = useStacks();
   const stacks = data?.filter((s) => s.Type === StackType.DockerCompose) ?? [];
   return (
@@ -62,6 +64,10 @@ export function ProviderAccessForm({ name, busy, onCancel, onGrant }: Props) {
               required
               data-cy="provider-service"
             />
+            <p className="text-muted mt-1 text-xs">
+              Use the Compose service name, such as web, or a pattern like
+              web-*. A single * matches all services in this stack.
+            </p>
           </div>
         </div>
         <div className="form-group">
@@ -71,12 +77,16 @@ export function ProviderAccessForm({ name, busy, onCancel, onGrant }: Props) {
             name="source"
             className="form-control"
             defaultValue={`secret://${name}/`}
+            pattern={allowSecretPattern ? undefined : '[^*]+'}
             required
             data-cy="provider-reference"
           />
           <p className="text-muted mt-1 text-xs">
-            Use the exact reference from the stack, including any pinned
-            version. Anyone who controls this service can read the secret.
+            {allowSecretPattern
+              ? `Use * within a path segment. For example, secret://${name}/apps/* grants current and future keys directly under apps.`
+              : 'Use an exact reference. Only administrators can grant access to multiple local secrets with *.'}{' '}
+            Include any pinned version. Anyone who controls a matching service
+            can read the granted secrets.
           </p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -9656,13 +9656,18 @@ paths:
   /stack-secrets/grants:
     delete:
       description: >-
-        Send the exact grant from the catalog. Running processes keep values
-        already delivered. File-based grants are managed separately.
+        Send either grant or a nonempty grants array of exact catalog entries.
+        Revocation is atomic. Running processes keep values already delivered.
 
         **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
       operationId: StackSecretGrantDelete
       requestBody:
-        $ref: "#/components/requestBodies/stacksecrets.grantRequest"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.revokeRequest"
+        description: Request
+        required: true
       responses:
         "204":
           description: Success
@@ -9679,18 +9684,24 @@ paths:
       security:
         - ApiKeyAuth: []
         - jwt: []
-      summary: Revoke a managed startup grant
+      summary: Revoke managed startup grants
       tags:
         - stack_secrets
     post:
       description: >-
-        Allow one Compose service to resolve an exact reference, including its
-        version if pinned. This does not allow offline deployment snapshots.
+        Match Compose service names and secret path segments with * within one
+        stack. Provider and pinned version must match exactly. Only
+        administrators can grant local secret patterns. Startup reads only.
 
         **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
       operationId: StackSecretGrantCreate
       requestBody:
-        $ref: "#/components/requestBodies/stacksecrets.grantRequest"
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/stacksecrets.grantRequest"
+        description: Request
+        required: true
       responses:
         "204":
           description: Success
@@ -12671,13 +12682,6 @@ components:
           schema:
             $ref: "#/components/schemas/kubernetes.K8sServiceInfo"
       description: Service definition
-      required: true
-    stacksecrets.grantRequest:
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/stacksecrets.grantRequest"
-      description: Request
       required: true
     stacksecrets.providerRequest:
       content:
@@ -20086,6 +20090,20 @@ components:
       required:
         - reference
         - version
+      type: object
+    stacksecrets.revokeRequest:
+      properties:
+        grant:
+          $ref: "#/components/schemas/stacksecrets.Access"
+        grants:
+          items:
+            $ref: "#/components/schemas/stacksecrets.Access"
+          type: array
+        revision:
+          example: 1
+          type: integer
+      required:
+        - revision
       type: object
     stacksecrets.rotateSecretRequest:
       properties:

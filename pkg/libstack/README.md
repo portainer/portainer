@@ -18,7 +18,9 @@ services:
         target: /run/secrets/db_password
 ```
 
-Portainer checks the exact reference against the environment, stack and service before deployment. The Compose integration installs the Linux helper in a per-container volume. In the default `startup` mode, the helper requests values over HTTPS each time the entrypoint runs. A failed lookup prevents the application from starting. The optional `deployment` mode needs an explicit file-based grant and keeps an unencrypted snapshot in the volume.
+Portainer checks each concrete reference against grants for the environment, stack and Compose service key. Grants may use [service and path patterns](../../api/stacksecrets/README.md#grant-patterns). For external providers, use a path relative to the configured [base path](../../api/stacksecrets/README.md#base-paths-and-references).
+
+The Compose integration installs the Linux helper in a per-container volume. In the default `startup` mode, the helper requests values over HTTPS each time the entrypoint runs. A failed lookup prevents the application from starting. The optional `deployment` mode needs an explicit file-based grant and keeps an unencrypted snapshot in the volume.
 
 - [Server setup, options and limitations](../../api/stacksecrets/README.md)
 - [Provider setup and a two-host example](../../api/stacksecrets/guide.md)

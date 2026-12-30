@@ -1,7 +1,6 @@
 import { flexRender, Row, TableOptions } from '@tanstack/react-table';
 
-// All secret operations target one resource. Keep the standard row checkbox
-// and suppress the select-all control.
+// Provider and secret editors operate on one resource at a time.
 export function singleSelection<T>(options: TableOptions<T>): TableOptions<T> {
   return {
     ...options,

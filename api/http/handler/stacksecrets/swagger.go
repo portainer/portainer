@@ -50,6 +50,12 @@ type grantRequest struct {
 	Grant    stacksecrets.Access `json:"grant" validate:"required"`
 }
 
+type revokeRequest struct {
+	Revision uint64                `json:"revision" validate:"required" example:"1"`
+	Grant    *stacksecrets.Access  `json:"grant,omitempty"`
+	Grants   []stacksecrets.Access `json:"grants,omitempty"`
+}
+
 type testReadRequest struct {
 	Source string `json:"source" validate:"required" example:"secret://local/apps/DB_PASSWORD"`
 }
@@ -196,7 +202,7 @@ func documentProviderDelete() {}
 
 // @id StackSecretGrantCreate
 // @summary Grant startup access to a secret
-// @description Allow one Compose service to resolve an exact reference, including its version if pinned. This does not allow offline deployment snapshots.
+// @description Match Compose service names and secret path segments with * within one stack. Provider and pinned version must match exactly. Only administrators can grant local secret patterns. Startup reads only.
 // @description **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
 // @tags stack_secrets
 // @security ApiKeyAuth
@@ -213,14 +219,14 @@ func documentProviderDelete() {}
 func documentGrantCreate() {}
 
 // @id StackSecretGrantDelete
-// @summary Revoke a managed startup grant
-// @description Send the exact grant from the catalog. Running processes keep values already delivered. File-based grants are managed separately.
+// @summary Revoke managed startup grants
+// @description Send either grant or a nonempty grants array of exact catalog entries. Revocation is atomic. Running processes keep values already delivered.
 // @description **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
 // @tags stack_secrets
 // @security ApiKeyAuth
 // @security jwt
 // @accept json
-// @param body body grantRequest true "Request"
+// @param body body revokeRequest true "Request"
 // @success 204 "Success"
 // @failure 400 "Invalid request, unknown provider or disabled configuration"
 // @failure 401 "Authentication required"

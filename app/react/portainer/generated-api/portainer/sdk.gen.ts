@@ -9860,9 +9860,9 @@ export const stackSecretRotate = <ThrowOnError extends boolean = true>(
   });
 
 /**
- * Revoke a managed startup grant
+ * Revoke managed startup grants
  *
- * Send the exact grant from the catalog. Running processes keep values already delivered. File-based grants are managed separately.
+ * Send either grant or a nonempty grants array of exact catalog entries. Revocation is atomic. Running processes keep values already delivered.
  * **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
  */
 export const stackSecretGrantDelete = <ThrowOnError extends boolean = true>(
@@ -9902,7 +9902,7 @@ export const stackSecretGrantDelete = <ThrowOnError extends boolean = true>(
 /**
  * Grant startup access to a secret
  *
- * Allow one Compose service to resolve an exact reference, including its version if pinned. This does not allow offline deployment snapshots.
+ * Match Compose service names and secret path segments with * within one stack. Provider and pinned version must match exactly. Only administrators can grant local secret patterns. Startup reads only.
  * **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
  */
 export const stackSecretGrantCreate = <ThrowOnError extends boolean = true>(

@@ -1,36 +1,41 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Pencil, Plus, Plug, ShieldCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import axios from '@/portainer/services/axios/axios';
 import { isAxiosError } from '@/portainer/services/axios/utils/isAxiosError';
+import { notifyError, notifySuccess } from '@/portainer/services/notifications';
 import { useCurrentUser } from '@/react/hooks/useUser';
 
+import { Alert } from '@@/Alert';
 import { PageHeader } from '@@/PageHeader';
 import { Datatable } from '@@/datatables';
 import { useTableStateWithoutStorage } from '@@/datatables/useTableState';
 import { Button } from '@@/buttons';
 import { DeleteButton } from '@@/buttons/DeleteButton';
+import { InputGroup } from '@@/form-components/InputGroup';
 
 import { ownershipColumn } from './Ownership';
-import { Grant, ProviderAccessForm } from './ProviderAccessForm';
+import { ProviderAccessForm } from './ProviderAccessForm';
 import { Provider, ProviderForm, providerTypes } from './ProviderForm';
 import { SecretEditor } from './SecretEditor';
+import { SecretReference } from './SecretReference';
+import {
+  Grant,
+  serviceGrants,
+  useProviderInventory,
+} from './useProviderInventory';
 import { SecretTableRow, singleSelection } from './SecretTableRow';
 import styles from './SecretTables.module.css';
 
-interface Inventory {
-  enabled: boolean;
-  revision: number;
-  configured: Provider[];
-  providers: Provider[];
-  grants: Grant[];
-  fileGrants: Grant[];
-}
+const providerActions = {
+  edit: { label: 'Edit', icon: Pencil },
+  test: { label: 'Test', icon: Plug },
+  grant: { label: 'Grant access', icon: ShieldCheck },
+};
 
-type Editor =
-  | { kind: 'add' }
-  | { kind: 'edit' | 'test' | 'grant'; provider: Provider };
+type ProviderAction = keyof typeof providerActions;
+type Editor = { kind: 'add' } | { kind: ProviderAction; provider: Provider };
 const base = '/stack-secrets';
 const errors: Record<number, string> = {
   400: 'Check the provider name, HTTPS settings, credentials and secret reference.',
@@ -42,16 +47,12 @@ const errors: Record<number, string> = {
 };
 
 export function SecretProvidersView() {
-  const { user, isPureAdmin } = useCurrentUser();
+  const { isPureAdmin } = useCurrentUser();
   const client = useQueryClient();
-  const { data, isLoading, isError, refetch } = useQuery(
-    ['stack-secrets', 'providers', user.Id],
-    async () => (await axios.get<Inventory>(`${base}/providers`)).data
-  );
+  const { data, isLoading, isError, refetch } = useProviderInventory();
   const [editor, setEditor] = useState<Editor & { revision: number }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const providerTable = useTableStateWithoutStorage();
   const accessTable = useTableStateWithoutStorage();
   const providers = useMemo(
@@ -67,13 +68,7 @@ export function SecretProvidersView() {
     ],
     [data]
   );
-  const grants = useMemo(
-    () => [
-      ...(data?.fileGrants ?? []).map((grant) => ({ grant, managed: false })),
-      ...(data?.grants ?? []).map((grant) => ({ grant, managed: true })),
-    ],
-    [data]
-  );
+  const grants = useMemo(() => serviceGrants(data), [data]);
 
   return (
     <>
@@ -84,19 +79,14 @@ export function SecretProvidersView() {
         reload
       />
       {isError && (
-        <p className="text-danger mx-4" role="alert">
+        <Alert color="error" className="mb-4">
           Unable to load secret providers.
-        </p>
+        </Alert>
       )}
       {error && (
-        <p className="text-danger mx-4" role="alert">
+        <Alert color="error" className="mb-4">
           {error}
-        </p>
-      )}
-      {message && (
-        <p className="text-success mx-4" role="status">
-          {message}
-        </p>
+        </Alert>
       )}
       {editor ? (
         <SecretEditor
@@ -120,25 +110,48 @@ export function SecretProvidersView() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                const source = String(
-                  new FormData(event.currentTarget).get('source')
-                ).trim();
-                request('test', 'post', { source });
+                const path = String(
+                  new FormData(event.currentTarget).get('path')
+                )
+                  .trim()
+                  .replace(/^\/+/, '');
+                if (!path || path.includes('://')) {
+                  notifyError(
+                    'Provider test failed',
+                    undefined,
+                    'Enter only the relative path and secret name.'
+                  );
+                  return;
+                }
+                // Vault and Infisical prepend the configured base path on read.
+                request('test', 'post', {
+                  source: `secret://${editor.provider.name}/${path}`,
+                });
               }}
             >
               <div className="form-group">
                 <label htmlFor="test-source">Secret reference to test</label>
-                <input
-                  id="test-source"
-                  className="form-control"
-                  name="source"
-                  defaultValue={`secret://${editor.provider.name}/`}
-                  required
-                  data-cy="providers-test-source"
-                />
-                <p className="text-muted mt-1 text-xs">
-                  Portainer will try to read this secret. Only the result is
-                  shown.
+                <InputGroup>
+                  <InputGroup.Addon id="test-prefix">
+                    <span className="inline-block w-max max-w-[min(40vw,24rem)] whitespace-normal text-left [overflow-wrap:anywhere]">
+                      {testPrefix(editor.provider)}
+                    </span>
+                  </InputGroup.Addon>
+                  <InputGroup.Input
+                    id="test-source"
+                    name="path"
+                    placeholder="apps/DB_PASSWORD"
+                    aria-describedby="test-prefix test-path-hint"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={busy}
+                    required
+                    data-cy="providers-test-source"
+                  />
+                </InputGroup>
+                <p id="test-path-hint" className="text-muted mt-1 text-xs">
+                  Enter only the relative path and secret name. The test checks
+                  read access without displaying the value.
                 </p>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -164,6 +177,9 @@ export function SecretProvidersView() {
           {editor.kind === 'grant' && (
             <ProviderAccessForm
               name={editor.provider.name}
+              allowSecretPattern={
+                isPureAdmin || editor.provider.type !== 'portainer'
+              }
               busy={busy}
               onCancel={() => edit()}
               onGrant={(grant) => request('grants', 'post', { grant })}
@@ -210,48 +226,20 @@ export function SecretProvidersView() {
                     Add provider
                   </Button>
                 )}
-                <Button
-                  icon={Plug}
-                  color="secondary"
-                  disabled={busy || !provider}
-                  onClick={() => edit({ kind: 'test', provider })}
-                  data-cy="providers-test"
-                >
-                  Test
-                </Button>
-                {data?.enabled && (
-                  <Button
-                    icon={ShieldCheck}
-                    color="secondary"
-                    disabled={busy || !provider}
-                    onClick={() => edit({ kind: 'grant', provider })}
-                    data-cy="providers-grant"
-                  >
-                    Grant access
-                  </Button>
-                )}
+                {providerAction('test', provider)}
+                {providerAction('grant', provider)}
+                {providerAction('edit', provider)}
                 {isPureAdmin && data?.enabled && (
-                  <>
-                    <Button
-                      icon={Pencil}
-                      color="secondary"
-                      disabled={busy || !provider?.managed}
-                      onClick={() => edit({ kind: 'edit', provider })}
-                      data-cy="providers-edit"
-                    >
-                      Edit
-                    </Button>
-                    <DeleteButton
-                      disabled={busy || !provider?.managed}
-                      confirmMessage={`Remove provider ${provider?.name} from Portainer?`}
-                      onConfirmed={() =>
-                        request('providers', 'delete', {
-                          provider: { name: provider.name },
-                        })
-                      }
-                      data-cy="providers-delete"
-                    />
-                  </>
+                  <DeleteButton
+                    disabled={busy || !provider?.managed}
+                    confirmMessage={`Remove provider ${provider?.name} from Portainer?`}
+                    onConfirmed={() =>
+                      request('providers', 'delete', {
+                        provider: { name: provider.name },
+                      })
+                    }
+                    data-cy="providers-delete"
+                  />
                 )}
               </div>
             )}
@@ -271,6 +259,22 @@ export function SecretProvidersView() {
                 id: 'type',
                 accessorFn: (p) => providerTypes[p.type],
               },
+              {
+                header: 'Base path',
+                accessorKey: 'basePath',
+                cell: ({ row }) => <div>{row.original.basePath || '—'}</div>,
+              },
+              {
+                header: 'Quick Actions',
+                id: 'actions',
+                cell: ({ row: { original: provider } }) => (
+                  <div className="inline-flex items-center gap-1">
+                    {providerAction('edit', provider, true)}
+                    {providerAction('test', provider, true)}
+                    {providerAction('grant', provider, true)}
+                  </div>
+                ),
+              },
               ownershipColumn<Provider>(),
               {
                 header: 'Managed by',
@@ -283,7 +287,6 @@ export function SecretProvidersView() {
           {data && (
             <Datatable
               settingsManager={accessTable}
-              extendTableOptions={singleSelection}
               renderRow={(row) => <SecretTableRow row={row} />}
               isRowSelectable={(row) => row.original.managed}
               title="Service access"
@@ -296,17 +299,30 @@ export function SecretProvidersView() {
                   ? 'No matching grants.'
                   : 'No service has access yet. Select a provider and choose Grant access to get started.'
               }
-              renderTableActions={([item]) =>
+              renderTableActions={(items) =>
                 data.enabled && (
                   <DeleteButton
-                    disabled={busy || !item?.managed}
-                    text="Revoke"
+                    disabled={
+                      busy ||
+                      !items.length ||
+                      items.some((item) => !item.managed)
+                    }
+                    text={
+                      items.length > 1 ? `Revoke (${items.length})` : 'Revoke'
+                    }
                     confirmMessage={
-                      item &&
-                      `Revoke future reads of ${item.grant.source} by ${item.grant.service} in stack ${item.grant.stackId}?`
+                      items.length === 1
+                        ? `Revoke access to ${items[0].grant.source} for ${items[0].grant.service} in stack ${items[0].grant.stackId}?`
+                        : `Revoke all ${items.length} selected service grants? Running processes keep secrets already received.`
                     }
                     onConfirmed={() =>
-                      request('grants', 'delete', { grant: item.grant })
+                      request(
+                        'grants',
+                        'delete',
+                        items.length === 1
+                          ? { grant: items[0].grant }
+                          : { grants: items.map((item) => item.grant) }
+                      )
                     }
                     data-cy="providers-revoke"
                   />
@@ -318,9 +334,7 @@ export function SecretProvidersView() {
                   id: 'source',
                   accessorFn: (item) => item.grant.source,
                   cell: ({ row }) => (
-                    <code className="block min-w-[9rem] [overflow-wrap:anywhere]">
-                      {row.original.grant.source}
-                    </code>
+                    <SecretReference reference={row.original.grant.source} />
                   ),
                 },
                 {
@@ -352,10 +366,38 @@ export function SecretProvidersView() {
     </>
   );
 
+  function providerAction(
+    kind: ProviderAction,
+    provider: (Provider & { managed: boolean }) | undefined,
+    quick = false
+  ) {
+    if (kind !== 'test' && !data?.enabled) return null;
+    if (kind === 'edit' && !isPureAdmin) return null;
+    const available = provider && (kind !== 'edit' || provider.managed);
+    if (quick && !available) return null;
+
+    const { label, icon } = providerActions[kind];
+    return (
+      <Button
+        icon={icon}
+        color={quick ? 'link' : 'secondary'}
+        className={quick ? '!ml-0 !p-1' : undefined}
+        title={quick ? label : undefined}
+        aria-label={quick ? `${label} – ${provider?.name}` : undefined}
+        disabled={busy || !available}
+        onClick={() => provider && edit({ kind, provider })}
+        data-cy={
+          quick ? `providers-${kind}-${provider?.name}` : `providers-${kind}`
+        }
+      >
+        {!quick && label}
+      </Button>
+    );
+  }
+
   function edit(next?: Editor) {
     setEditor(next && data ? { ...next, revision: data.revision } : undefined);
     setError('');
-    setMessage('');
   }
 
   async function request(
@@ -365,22 +407,31 @@ export function SecretProvidersView() {
       provider?: Partial<Provider>;
       credential?: string;
       grant?: Grant;
+      grants?: Grant[];
       source?: string;
     }
   ) {
     if (!data || busy) return;
-    const source = payload.source ?? payload.grant?.source;
+    function reportError(message: string) {
+      if (resource === 'test') {
+        // Keep the request and raw provider response out of notification history.
+        notifyError('Provider test failed', undefined, message);
+      } else {
+        setError(message);
+      }
+    }
+
+    const source = payload.grant?.source;
     if (
       source &&
       editor &&
       editor.kind !== 'add' &&
       !source.startsWith(`secret://${editor.provider.name}/`)
     ) {
-      setError('Use a reference from the selected provider.');
+      reportError('Use a reference from the selected provider.');
       return;
     }
     setError('');
-    setMessage('');
     setBusy(true);
     try {
       const body =
@@ -390,17 +441,17 @@ export function SecretProvidersView() {
       await axios.request({ method, url: `${base}/${resource}`, data: body });
       edit();
       if (resource === 'test') {
-        setMessage('Connection successful. The secret is readable.');
+        notifySuccess('Provider test successful', 'The secret is readable.');
       } else {
         await client.invalidateQueries(['stack-secrets']);
       }
     } catch (err) {
       const status = isAxiosError(err) ? err.response?.status : undefined;
-      if (status === 409) {
+      if (resource !== 'test' && status === 409) {
         edit();
         await refetch();
       }
-      setError(
+      reportError(
         (status && errors[status]) ||
           'Unable to complete this request. Refresh the list and retry.'
       );
@@ -408,6 +459,11 @@ export function SecretProvidersView() {
       setBusy(false);
     }
   }
+}
+
+function testPrefix(provider: Provider) {
+  const segments = provider.basePath?.split('/').filter(Boolean) ?? [];
+  return `secret://${[provider.name, ...segments].join('/')}/`;
 }
 
 function editorTitle(editor: Editor) {

@@ -111,15 +111,15 @@ func Load(file string, db portainer.Connection, live func(context.Context, Scope
 		r.configured[name] = entry.Type
 	}
 	for _, g := range c.Grants {
-		if g.EndpointID <= 0 || g.StackID <= 0 || g.Service == "" || len(g.Sources) == 0 {
+		if g.EndpointID <= 0 || g.StackID <= 0 || !validService(g.Service) || len(g.Sources) == 0 {
 			return nil, errors.New("invalid secret grant scope")
 		}
 		if r.grants[g.Scope] == nil {
 			r.grants[g.Scope] = map[string]bool{}
 		}
 		for _, source := range g.Sources {
-			ref, err := spec.Parse(source)
-			if err != nil || r.providers[ref.Provider] == nil {
+			provider, err := GrantProvider(source)
+			if err != nil || r.providers[provider] == nil {
 				return nil, errors.New("invalid secret grant reference")
 			}
 			r.grants[g.Scope][source] = g.AllowDeployment
@@ -188,7 +188,7 @@ func (r *Resolver) authorizedLocked(g grant) bool {
 		return false
 	}
 	for _, src := range g.Sources {
-		if _, ok := r.grants[g.Scope][src]; !ok && !r.catalog.allows(g.Scope, src) {
+		if !r.fileAllows(g.Scope, src, false) && !r.catalog.allows(g.Scope, src) {
 			return false
 		}
 	}
@@ -248,7 +248,7 @@ func (r *Resolver) Prepare(ctx context.Context, scope Scope, p spec.Plan) (func(
 	boot := spec.Bootstrap{Plan: p}
 	if p.Options.Resolve == "deployment" {
 		for _, source := range g.Sources {
-			if !r.grants[scope][source] {
+			if !r.fileAllows(scope, source, true) {
 				return nil, errors.New("deployment snapshots are not authorized for this service")
 			}
 		}

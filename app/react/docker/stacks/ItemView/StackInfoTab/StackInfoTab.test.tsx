@@ -324,6 +324,14 @@ function renderComponent({
 }: Partial<React.ComponentProps<typeof StackInfoTab>> = {}) {
   // Mock the Docker API version endpoint
   server.use(
+    http.get('/api/stack-secrets/providers', () =>
+      HttpResponse.json({
+        configured: [],
+        providers: [],
+        grants: [],
+        fileGrants: [],
+      })
+    ),
     http.get('/api/endpoints/:id/docker/version', () =>
       HttpResponse.json({ ApiVersion: '1.41' })
     )

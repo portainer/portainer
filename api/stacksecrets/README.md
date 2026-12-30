@@ -12,6 +12,19 @@ Start with the [illustrated two-host walkthrough](guide.md) for a working exampl
 4. Mount the JSON file and the credentials below read-only into Portainer. Start Portainer with `--secret-providers /run/secrets/providers.json`. Omitting the flag disables the feature. Restart Portainer after changing file-based definitions or grants. External provider credential files are read at request time. Changes made in the UI take effect immediately.
 5. Set `resolverURL` to an HTTPS address reachable from the containers. The resolver accepts POST requests at `/api/stack-secrets/resolve` on Portainer's HTTPS listener. Configure a reverse proxy to forward the path over HTTPS. Keep request and response bodies out of logs. For private PKI or images without a trust store, set the top-level `caFile` to a PEM bundle that verifies the resolver certificate. Portainer copies this public bundle to each container. Each external provider can also specify its own `caFile` in `config`.
 
+If Portainer runs in Compose, add the following settings to the **Portainer server** service. Merge them with its existing command arguments and mounts. The directory in this example contains `providers.json` and the key files referenced below. Keep the provider configuration and keys on the server. Agents do not need the flag.
+
+```yaml
+services:
+  portainer:
+    image: portainer-with-secret-init:local
+    command: ["--secret-providers", "/run/secrets/providers.json"]
+    volumes:
+      - ./portainer-secrets:/run/secrets:ro
+```
+
+Replace the example image with your build from step 1. Keep the existing Portainer data volume, ports and environment connection settings.
+
 ## Built-in Portainer provider
 
 Generate a separate encryption key with `openssl rand -out stack-store.key 32`. Mount the raw 32-byte file read-only into Portainer, outside its data directory. Keep a separate backup of this key. Portainer reads it on startup. Replacing or losing it makes existing values unreadable and prevents the provider from loading. Rotating a secret value does not change this key.
@@ -37,7 +50,7 @@ This example needs no external provider. Adjust the URL and scope to your instal
 }
 ```
 
-In **Administration → Secrets → Secrets**, choose **Add secret**, select `local`, enter `apps/DB_PASSWORD` and save the value. Select the new row and choose **Copy reference** above the table. Paste the reference into the service definition.
+In **Administration → Secrets → Secrets**, choose **Add secret**, select `local`, enter `apps/DB_PASSWORD` and save the value. Use the copy icon beside the reference. Paste the reference into the service definition.
 
 ```yaml
 services:
@@ -56,9 +69,26 @@ Portainer encrypts values with AES-256-GCM and binds each ciphertext to its refe
 Open **Administration → Secrets → Providers**. The server configuration supplies the initial Portainer store and its key. If several Portainer stores are configured, name the one used for management `local`. With a single store, its alias can be any valid provider name. Keep the same key across restarts. Portainer encrypts the managed provider settings, credentials and grants in the database with this key.
 
 - Use **Add provider** to add a Portainer namespace, a Vault KV v2 mount or an Infisical project and environment. Portainer namespaces share the configured key and have separate secret references. Manage external secret values in their source system.
-- Select a provider, choose **Test** above the table and enter an existing reference, such as `secret://local/apps/DB_PASSWORD`. This checks read access without returning the value to the browser. When editing an external connection, re-enter the credential if the URL, CA or client ID changes.
-- Select a provider and choose **Grant access**. Select an existing Compose stack and enter the service name and exact reference. Repeat for other stacks or environments. To stop future reads, select a grant under **Service access** and choose **Revoke**. Running applications retain previously received values. UI grants allow startup reads only.
+- The **Base path** column shows each provider's configured path or a dash if it has none. Use **Quick Actions** to edit, test or grant access directly from a row. Only available actions appear. You can also select a provider and use the toolbar.
+- Choose **Test**. Enter the relative path and secret name beside the fixed prefix. The result appears briefly in the upper-right corner. A failed test leaves the input available for correction. The test checks read access without returning the value to the browser. See the [illustrated base path example](guide.md#how-an-external-base-path-works).
+- When editing an external connection, re-enter the credential if the URL, CA or client ID changes. A change to the base path redirects reads for existing references, so review the affected grants before saving.
+- Select a provider and choose **Grant access**. Select an existing Compose stack and enter the Compose service name and secret reference or patterns. Repeat for other stacks or environments. Under **Service access**, select one or more managed grants and choose **Revoke**. The change applies to the whole selection in one revision. Running applications retain previously received values. UI grants allow startup reads only.
+- Open the details of a Portainer-managed Compose stack to review the rules visible to you under **Service access to secrets**. The copy icon copies the reference or pattern. The table shows configured grants, including rules for services awaiting deployment. A listed rule does not indicate that a container has read a secret.
 - To manage all grants in Portainer, start with `"grants": []` in the server configuration. File-based definitions and grants are read-only in the UI. Remove managed grants and local secrets before deleting a managed provider.
+
+### Grant patterns
+
+Use `*` in a service name or in an individual path segment of a secret reference. Matching is case-sensitive. Each grant belongs to one environment, stack and provider. Use the service key under `services` in Compose. For example, `web-*` covers `web-prod` and `web-test`. Use `web` for the service named exactly `web`. A single `*` as the service covers every service in the stack.
+
+| Grant pattern | Matches | Excludes |
+| --- | --- | --- |
+| `secret://production/apps/*` | `secret://production/apps/DB_PASSWORD` | `secret://production/apps/db/PASSWORD` |
+| `secret://production/apps/*/token` | `secret://production/apps/backend/token` | `secret://production/apps/token` |
+| `secret://production/apps/DB_*?version=1` | `secret://production/apps/DB_PASSWORD?version=1` | `secret://production/apps/DB_PASSWORD` |
+
+Use an explicit segment for each directory level. Recursive `**`, provider wildcards and version wildcards are unsupported. A pinned version requires a matching version in the grant.
+
+Patterns work in the UI, API and server configuration. Compose bindings and provider tests always use concrete references. Anyone controlling a matching service can request **any** key covered by its grants. Prefer exact references for sensitive keys. Overlapping grants are additive, so revoking one rule leaves other matching rules in effect. Only administrators can grant path patterns for local stores because local keys have individual owners.
 
 ### Ownership
 
@@ -143,9 +173,24 @@ This example uses file-based configuration only. To manage additional providers 
 
 Infisical uses [Universal Auth](https://infisical.com/docs/documentation/platform/identities/universal-auth) and the [v4 secret API](https://infisical.com/docs/api-reference/endpoints/secrets/read). The example reads the shared secret `password` in `/applications/database`, with imports and nested references disabled. Vault uses a token file and [KV v2](https://developer.hashicorp.com/vault/api-docs/secret/kv/kv-v2). The example selects field `token` from `kv/data/applications/backend`. Restrict provider identities to the paths they need.
 
+### Base paths and references
+
+The provider prepends its base path when reading a secret. For the Infisical example above, the key `password` lives under `/applications/database`.
+
+| Where | Value |
+| --- | --- |
+| Provider **Base path** | `/applications` |
+| **Test** fixed prefix | `secret://production/applications/` |
+| **Test** editable field | `database/password` |
+| Grant, API test source and Compose source | `secret://production/database/password` |
+
+The provider alias, path and key are case-sensitive. If you include the base path in the source, the provider prepends it again.
+
 ## Declare bindings in Compose
 
-Put `x-portainer-secrets` under a service. Each service accepts 1 to 64 bindings with distinct targets and a combined value size of at most 1 MiB. Do not define an injected environment variable in the service's `environment` section. File bindings require exclusive use of `/run/secrets`. The following example uses the two external aliases and grants above.
+Put `x-portainer-secrets` under each service that needs secrets. Set `x-portainer-secret-options` alongside `services` for project defaults. A service with bindings can override individual options. The example below shows the default options and uses the two external aliases and grants above.
+
+Each service accepts 1 to 64 bindings with distinct targets and a combined value size of at most 1 MiB. Always use concrete sources. Wildcards belong in grants only.
 
 ```yaml
 x-portainer-secret-options:
@@ -168,6 +213,9 @@ services:
         type: environment
 ```
 
+- `type: file` creates the file at the target path. The application must read it. Use `DB_PASSWORD_FILE` only if the application supports that setting. File bindings require exclusive use of `/run/secrets`.
+- `type: environment` supplies the value directly to the application as `API_TOKEN`. Remove duplicate targets from both `environment` and any `env_file` loaded by the service.
+
 For environment variables alone use the shorthand inside a service.
 
 ```yaml
@@ -176,7 +224,7 @@ x-portainer-secrets:
   API_TOKEN: secret://internal/backend/token
 ```
 
-The provider name is a local alias. A pinned version such as `secret://production/database/password?version=3` needs its own exact grant. The optional version defaults to the current value. Repeated references within a single resolution share one result. A service may override the top-level options. The total timeout ranges from 1 second to 2 minutes and includes up to 10 retries with backoff. Each server request is capped at 30 seconds. Only `abort` is supported. If any binding fails, init exits with status 1 before launching the application. Docker restart policies still apply.
+The provider name is a local alias. A pinned version such as `secret://production/database/password?version=3` needs a grant pinned to version 3. The optional version defaults to the current value. Repeated references within a single resolution share one result. A service may override the top-level options. The total timeout ranges from 1 second to 2 minutes and includes up to 10 retries with backoff. Each server request is capped at 30 seconds. Only `abort` is supported. If any binding fails, init exits with status 1 before launching the application. Docker restart policies still apply.
 
 ## Deployment feedback
 
@@ -188,7 +236,7 @@ This check covers secret initialization during a Portainer Compose deployment. A
 
 ## Storage, trust and rotation
 
-- **Startup** keeps a signed bearer credential and init binary in a dedicated anonymous Docker volume mounted at `/.portainer-init`. Each replica gets a credential for its own Docker ID and exact sources. Portainer verifies the signature, grants, stack, environment, service and running container on every request. Protect the volume like a credential. Anyone who copies it can request those sources while that container is running. Revoking a grant and restarting Portainer blocks future reads. Recreate containers after rotating the signing key or changing the resolver URL or CA.
+- **Startup** keeps a signed bearer credential and init binary in a dedicated anonymous Docker volume mounted at `/.portainer-init`. Each replica gets a credential for its own Docker ID and exact sources. Portainer verifies the signature, grants, stack, environment, service and running container on every request. Protect the volume like a credential. Anyone who copies it can request those sources while that container is running. Revoking the last matching managed grant blocks future reads immediately. For file-based grants, restart Portainer after editing the configuration. Recreate containers after rotating the signing key or changing the resolver URL or CA.
 - **Deployment** requires `"allowDeployment": true` on the corresponding grant and `resolve: deployment` in Compose. Portainer resolves values before Compose updates services. Each deployment recreates affected containers. Restarts reuse a **recoverable, unencrypted copy** in the init volume even when Portainer or the provider is offline. Revocation does not erase existing copies. For deployment-only installations the resolver URL, CA and signing key may be omitted.
 - Portainer attempts to remove its marked anonymous volume on replacement and stack removal. Manual removal outside Portainer, disabled provider support, old Docker engines or interrupted operations may leave volumes behind. Restrict Docker and volume access, including backups. Check for orphans with `docker volume ls --filter label=io.portainer.secret-init=true --filter dangling=true`.
 - The helper runs as the configured container user and replaces itself with the original command. Files use mode `0400` on a new tmpfs at `/run/secrets`. File targets must be direct children of that directory. Applications that change UID must handle file ownership. Conflicting mounts and `volumes_from` are unsupported. Environment values reach the application process and its children. Docker's configured environment, Compose interpolation, builds, health checks and separate `docker exec` processes do not receive those injected variables.

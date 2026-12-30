@@ -18,6 +18,7 @@ import { useComposeStackContainers } from '../useComposeStackContainers';
 
 import { StackDuplicationForm } from './StackDuplicationForm/StackDuplicationForm';
 import { StackActions } from './StackActions';
+import { StackSecretAccess } from './StackSecretAccess';
 import { AssociateStackForm } from './AssociateStackForm';
 
 interface StackInfoTabProps {
@@ -94,6 +95,12 @@ export function StackInfoTab({
             />
           ) : (
             <div className="space-y-4">
+              {stack.Type === StackType.DockerCompose && !isExternal && (
+                <StackSecretAccess
+                  environmentId={environmentId}
+                  stackId={stack.Id}
+                />
+              )}
               {!!stack.GitConfig &&
                 !stack.FromAppTemplate &&
                 !!stack.GitSourceId && (

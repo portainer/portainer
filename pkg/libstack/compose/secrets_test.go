@@ -95,7 +95,10 @@ func TestSecretDockerRestart(t *testing.T) {
 			"dev":   map[string]any{"type": "vault", "config": map[string]string{"url": vault.URL, "caFile": vaultCA, "mount": "kv", "tokenFile": write("token", []byte("fake"))}},
 			"local": map[string]any{"type": "portainer", "config": map[string]string{"keyFile": write("local-key", []byte((rand.Text() + rand.Text())[:32]))}},
 		},
-		"grants": []any{map[string]any{"endpointId": 7, "stackId": 9, "service": "backend", "allowDeployment": true, "sources": []string{"secret://dev/app/password", "secret://local/app/password"}}},
+		"grants": []any{
+			map[string]any{"endpointId": 7, "stackId": 9, "service": "back*", "allowDeployment": true, "sources": []string{"secret://dev/app/*"}},
+			map[string]any{"endpointId": 7, "stackId": 9, "service": "backend", "allowDeployment": true, "sources": []string{"secret://local/app/password"}},
+		},
 	})
 	require.NoError(t, err)
 	_, db := datastore.MustNewTestStore(t, true, false)

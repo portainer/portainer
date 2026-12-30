@@ -82,9 +82,9 @@ func (h *handler) filterProviders() {
 	h.inventory.Configured = slices.DeleteFunc(h.inventory.Configured, filter)
 	h.inventory.Providers = slices.DeleteFunc(h.inventory.Providers, filter)
 	if !h.user.IsAdmin {
-		// Connection details are only needed when editing a provider.
+		// The test form displays the base path. Keep connection settings private.
 		for i, d := range h.inventory.Providers {
-			h.inventory.Providers[i] = stacksecrets.Definition{Name: d.Name, Type: d.Type, AccessControl: d.AccessControl}
+			h.inventory.Providers[i] = stacksecrets.Definition{Name: d.Name, Type: d.Type, BasePath: d.BasePath, AccessControl: d.AccessControl}
 		}
 	}
 }
@@ -111,7 +111,14 @@ func (h *handler) canGrant(req *http.Request, g stacksecrets.Access) bool {
 	if h.user.IsAdmin {
 		return true
 	}
-	if !h.canUse(g.Source) {
+	if strings.Contains(g.Source, "*") {
+		// Local paths have independent owners, including future secrets.
+		// Only external providers delegate their entire scope to shared users.
+		provider, err := stacksecrets.GrantProvider(g.Source)
+		if err != nil || !h.allowed[provider] || h.stores[provider] != nil {
+			return false
+		}
+	} else if !h.canUse(g.Source) {
 		return false
 	}
 	stack, err := h.db.Stack().Read(portainer.StackID(g.StackID))
@@ -130,8 +137,7 @@ func (h *handler) canGrant(req *http.Request, g stacksecrets.Access) bool {
 // replacement value to a workload by claiming a previously granted path.
 func (h *handler) reserved(name string) bool {
 	matches := func(g stacksecrets.Access) bool {
-		path, _, _ := strings.Cut(g.Source, "?")
-		return name == path
+		return g.CoversSecret(name)
 	}
 	return slices.ContainsFunc(h.inventory.Grants, matches) || slices.ContainsFunc(h.inventory.FileGrants, matches)
 }

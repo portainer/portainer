@@ -9,7 +9,7 @@ import { useCurrentUser } from '@/react/hooks/useUser';
 import { PageHeader } from '@@/PageHeader';
 import { Datatable } from '@@/datatables';
 import { useTableStateWithoutStorage } from '@@/datatables/useTableState';
-import { Button, CopyButton } from '@@/buttons';
+import { Button } from '@@/buttons';
 import { DeleteButton } from '@@/buttons/DeleteButton';
 
 import {
@@ -21,6 +21,7 @@ import {
   policyPayload,
 } from './Ownership';
 import { SecretEditor } from './SecretEditor';
+import { SecretReference } from './SecretReference';
 import { SecretTableRow, singleSelection } from './SecretTableRow';
 import styles from './SecretTables.module.css';
 
@@ -243,14 +244,6 @@ export function StackSecretsView() {
                     onConfirmed={() => change('delete', secret)}
                     data-cy="stackSecrets-remove"
                   />
-                  <CopyButton
-                    copyText={secret?.reference ?? ''}
-                    displayText=""
-                    color="secondary"
-                    data-cy="stackSecrets-copy"
-                  >
-                    Copy reference
-                  </CopyButton>
                 </div>
               )
             }
@@ -259,9 +252,7 @@ export function StackSecretsView() {
                 header: 'Reference',
                 accessorKey: 'reference',
                 cell: ({ row: { original: secret } }) => (
-                  <code className="block min-w-[9rem] [overflow-wrap:anywhere]">
-                    {secret.reference}
-                  </code>
+                  <SecretReference reference={secret.reference} />
                 ),
               },
               ownershipColumn<Secret>(),

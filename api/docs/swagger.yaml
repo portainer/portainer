@@ -7130,6 +7130,20 @@ definitions:
     - reference
     - version
     type: object
+  stacksecrets.revokeRequest:
+    properties:
+      grant:
+        $ref: '#/definitions/stacksecrets.Access'
+      grants:
+        items:
+          $ref: '#/definitions/stacksecrets.Access'
+        type: array
+      revision:
+        example: 1
+        type: integer
+    required:
+    - revision
+    type: object
   stacksecrets.rotateSecretRequest:
     properties:
       accessControl:
@@ -24392,7 +24406,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Send the exact grant from the catalog. Running processes keep values already delivered. File-based grants are managed separately.
+        Send either grant or a nonempty grants array of exact catalog entries. Revocation is atomic. Running processes keep values already delivered.
         **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
       operationId: StackSecretGrantDelete
       parameters:
@@ -24401,7 +24415,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/stacksecrets.grantRequest'
+          $ref: '#/definitions/stacksecrets.revokeRequest'
       responses:
         "204":
           description: Success
@@ -24418,14 +24432,14 @@ paths:
       security:
       - ApiKeyAuth: []
       - jwt: []
-      summary: Revoke a managed startup grant
+      summary: Revoke managed startup grants
       tags:
       - stack_secrets
     post:
       consumes:
       - application/json
       description: |-
-        Allow one Compose service to resolve an exact reference, including its version if pinned. This does not allow offline deployment snapshots.
+        Match Compose service names and secret path segments with * within one stack. Provider and pinned version must match exactly. Only administrators can grant local secret patterns. Startup reads only.
         **Access policy**: authenticated, subject to provider and secret ownership and Compose stack management permissions
       operationId: StackSecretGrantCreate
       parameters:

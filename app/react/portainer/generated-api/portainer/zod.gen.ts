@@ -2462,6 +2462,12 @@ export const zStacksecretsRemoveSecretRequest = z.object({
   version: z.int().gte(1),
 });
 
+export const zStacksecretsRevokeRequest = z.object({
+  grant: zStacksecretsAccess.optional(),
+  grants: z.array(zStacksecretsAccess).optional(),
+  revision: z.int(),
+});
+
 export const zStacksecretsRotateSecretRequest = z.object({
   accessControl: zStacksecretAccessControl.optional(),
   reference: z.string(),
@@ -4629,8 +4635,6 @@ export const zKubernetesK8sSecretWriteRequest2 =
   zKubernetesK8sSecretWriteRequest;
 
 export const zKubernetesK8sServiceInfo2 = zKubernetesK8sServiceInfo;
-
-export const zStacksecretsGrantRequest2 = zStacksecretsGrantRequest;
 
 export const zStacksecretsProviderRequest2 = zStacksecretsProviderRequest;
 
@@ -7318,7 +7322,7 @@ export const zStackSecretRotateResponse = zStacksecretMetadata;
 /**
  * Request
  */
-export const zStackSecretGrantDeleteBody = zStacksecretsGrantRequest2;
+export const zStackSecretGrantDeleteBody = zStacksecretsRevokeRequest;
 
 /**
  * Success
@@ -7328,7 +7332,7 @@ export const zStackSecretGrantDeleteResponse = z.void();
 /**
  * Request
  */
-export const zStackSecretGrantCreateBody = zStacksecretsGrantRequest2;
+export const zStackSecretGrantCreateBody = zStacksecretsGrantRequest;
 
 /**
  * Success

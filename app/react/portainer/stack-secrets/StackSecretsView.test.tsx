@@ -73,14 +73,15 @@ test('creates, rotates and removes secrets without displaying stored values', as
   ).toBeVisible();
   expect(screen.queryByDisplayValue('private')).toBeNull();
   const { writeText } = mockClipboard();
-  const copy = screen.getByText('Copy reference');
-  expect(copy).toBeDisabled();
-  expect(screen.getByText('Rotate')).toBeDisabled();
-  expect(screen.getByText('Remove')).toBeDisabled();
-  expect(screen.getByRole('table').querySelector('tbody button')).toBeNull();
-  await user.click(screen.getByRole('checkbox', { name: 'Select row' }));
+  const copy = screen.getByRole('button', {
+    name: `Copy reference ${reference}`,
+  });
+  expect(copy.closest('td')).not.toBeNull();
   await user.click(copy);
   expect(writeText).toHaveBeenCalledWith(reference);
+  expect(screen.getByText('Rotate')).toBeDisabled();
+  expect(screen.getByText('Remove')).toBeDisabled();
+  await user.click(screen.getByRole('checkbox', { name: 'Select row' }));
   await user.click(screen.getByText('Rotate'));
   const next = screen.getByLabelText('Secret value');
   expect(next).toHaveValue('');

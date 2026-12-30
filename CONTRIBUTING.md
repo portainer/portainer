@@ -177,7 +177,7 @@ Generated files live in `app/react/portainer/generated-api/portainer/`. Do **not
 
 ### Configuration
 
-`openapi-ts.config.ts` controls the generator (output path, plugins, and tag filters). Deprecated operations and the machine-only `edge_agent` and `stack_secret_init` routes are excluded from the browser SDK. The administrator operations for [Compose stack secrets](api/stacksecrets/README.md) use the `stack_secrets` tag and are included.
+`openapi-ts.config.ts` controls the generator (output path, plugins, and tag filters). Deprecated operations and the machine-only `edge_agent` and `stack_secret_init` routes are excluded from the browser SDK. The [Compose stack secrets management operations](api/stacksecrets/api.md) use the `stack_secrets` tag and are included. Access depends on the operation, resource ownership and stack permissions.
 
 ## Licensing
 

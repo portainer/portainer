@@ -122,4 +122,28 @@ func TestOwnership(t *testing.T) {
 	call(bob, "POST", "", create, 403)
 	call(admin, "POST", "", create, 200)
 	require.NotContains(t, call(alice, "GET", "", "", 200), "secret://shared/key")
+
+	const wildcard = `{"endpointId":1,"stackId":1,"service":"web-*","source":"secret://shared/apps/*"}`
+	const external = `{"endpointId":1,"stackId":1,"service":"web-*","source":"secret://prod/apps/*"}`
+	call(alice, "POST", "/grants", `{"revision":2,"grant":`+wildcard+`}`, 403)
+	call(admin, "POST", "/grants", `{"revision":2,"grant":`+wildcard+`}`, 204)
+	call(alice, "POST", "", `{"reference":"secret://shared/apps/next","value":"test-value"}`, 403)
+	call(admin, "POST", "/providers", `{"revision":3,"provider":{"name":"prod","type":"vault","url":"https://vault.test","mount":"kv","basePath":"/apps","accessControl":{"ownership":"public"}},"credential":"example"}`, 204)
+	visible := call(alice, "GET", "/providers", "", 200)
+	require.Contains(t, visible, `"basePath":"/apps"`)
+	require.NotContains(t, visible, "vault.test")
+	require.NotContains(t, visible, `"mount"`)
+	call(alice, "POST", "/grants", `{"revision":4,"grant":`+external+`}`, 204)
+	batch := `{"revision":5,"grants":[` + external + `,` + wildcard + `]}`
+	call(admin, "POST", "/grants", batch, 400)
+	call(admin, "DELETE", "/grants", `{"revision":5,"grants":[]}`, 400)
+	call(alice, "DELETE", "/grants", batch, 403)
+	require.Contains(t, call(alice, "GET", "/providers", "", 200), "secret://prod/apps/*")
+	require.NotContains(t, call(alice, "GET", "/providers", "", 200), "secret://shared/apps/*")
+	call(admin, "DELETE", "/grants", batch, 204)
+	handler = load()
+	remaining := call(admin, "GET", "/providers", "", 200)
+	require.Contains(t, remaining, `"revision":6`)
+	require.NotContains(t, remaining, "web-*")
+	require.Contains(t, remaining, "backend")
 }

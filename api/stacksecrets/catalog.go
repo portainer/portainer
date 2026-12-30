@@ -62,7 +62,7 @@ type catalog struct {
 }
 
 func (c catalog) allows(scope Scope, source string) bool {
-	return slices.Contains(c.Grants, Access{scope.EndpointID, scope.StackID, scope.Service, source})
+	return slices.ContainsFunc(c.Grants, func(a Access) bool { return a.allows(scope, source) })
 }
 
 var ErrInUse = errors.New("provider still has secrets or grants")
@@ -119,7 +119,14 @@ func (r *Resolver) Inventory() Inventory {
 	result.Enabled = r.root != nil
 	result.Revision = r.revision
 	for _, name := range slices.Sorted(maps.Keys(r.configured)) {
-		result.Configured = append(result.Configured, Definition{Name: name, Type: r.configured[name], AccessControl: r.configuredAccess[name]})
+		def := Definition{Name: name, Type: r.configured[name], AccessControl: r.configuredAccess[name]}
+		switch p := r.providers[name].(type) {
+		case *infisical:
+			def.BasePath = p.BasePath
+		case *vault:
+			def.BasePath = p.BasePath
+		}
+		result.Configured = append(result.Configured, def)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.catalog.Entries)) {
 		result.Providers = append(result.Providers, r.catalog.Entries[name].Definition)
@@ -195,8 +202,8 @@ func (r *Resolver) ChangeProvider(revision uint64, def Definition, credential st
 	next.Entries = maps.Clone(next.Entries)
 	if remove {
 		for _, a := range next.Grants {
-			ref, _ := spec.Parse(a.Source)
-			if ref.Provider == def.Name {
+			provider, _ := GrantProvider(a.Source)
+			if provider == def.Name {
 				return ErrInUse
 			}
 		}
@@ -245,11 +252,14 @@ func (r *Resolver) ChangeProvider(revision uint64, def Definition, credential st
 }
 
 func (r *Resolver) validAccess(a Access) bool {
-	ref, err := spec.Parse(a.Source)
-	return err == nil && r.providers[ref.Provider] != nil && a.EndpointID > 0 && a.StackID > 0 && strings.TrimSpace(a.Service) != "" && len(a.Service) <= 256
+	provider, err := GrantProvider(a.Source)
+	return err == nil && r.providers[provider] != nil && a.EndpointID > 0 && a.StackID > 0 && validService(a.Service)
 }
 
 func (r *Resolver) ChangeAccess(revision uint64, a Access, remove bool) error {
+	if remove {
+		return r.RevokeAccess(revision, []Access{a})
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.root == nil || !r.validAccess(a) {
@@ -258,20 +268,37 @@ func (r *Resolver) ChangeAccess(revision uint64, a Access, remove bool) error {
 	if revision != r.revision {
 		return stacksecret.ErrConflict
 	}
+	_, inFile := r.grants[Scope{a.EndpointID, a.StackID, a.Service}][a.Source]
+	if inFile || slices.Contains(r.catalog.Grants, a) {
+		return stacksecret.ErrConflict
+	}
 	next := r.catalog
-	next.Grants = slices.Clone(next.Grants)
-	i := slices.Index(next.Grants, a)
-	if remove {
-		if i < 0 {
-			return stacksecret.ErrConflict
+	next.Grants = append(slices.Clone(next.Grants), a)
+	return r.commit(next)
+}
+
+// RevokeAccess deletes exact catalog entries atomically. Patterns in the
+// request identify the rule itself, never the other rules it could match.
+func (r *Resolver) RevokeAccess(revision uint64, grants []Access) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.root == nil || len(grants) == 0 {
+		return stacksecret.ErrInvalid
+	}
+	if revision != r.revision {
+		return stacksecret.ErrConflict
+	}
+	remove := make(map[Access]bool, len(grants))
+	for _, a := range grants {
+		if !r.validAccess(a) || remove[a] {
+			return stacksecret.ErrInvalid
 		}
-		next.Grants = slices.Delete(next.Grants, i, i+1)
-	} else {
-		_, inFile := r.grants[Scope{a.EndpointID, a.StackID, a.Service}][a.Source]
-		if i >= 0 || inFile {
-			return stacksecret.ErrConflict
-		}
-		next.Grants = append(next.Grants, a)
+		remove[a] = true
+	}
+	next := r.catalog
+	next.Grants = slices.DeleteFunc(slices.Clone(next.Grants), func(a Access) bool { return remove[a] })
+	if len(r.catalog.Grants)-len(next.Grants) != len(grants) {
+		return stacksecret.ErrConflict
 	}
 	return r.commit(next)
 }

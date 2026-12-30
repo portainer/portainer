@@ -135,6 +135,10 @@ func TestResolverLifecycle(t *testing.T) {
 	running := true
 	r, err := Load(write("config", raw), nil, func(_ context.Context, s Scope, id string) bool { return running && s == scope && id == "abc" })
 	require.NoError(t, err)
+	require.ElementsMatch(t, []Definition{
+		{Name: "prod", Type: "infisical", BasePath: "/root"},
+		{Name: "kv", Type: "vault", BasePath: "/root"},
+	}, r.Inventory().Configured)
 	plan, err := spec.ParsePlan(map[string]string{"A": src, "B": src, "C": "secret://kv/app/PASSWORD?version=2"})
 	require.NoError(t, err)
 	for _, other := range []Scope{{7, 8, "backend"}, {1, 9, "backend"}, {7, 9, "other"}} {
@@ -188,4 +192,14 @@ func TestResolverLifecycle(t *testing.T) {
 	delete(r.grants[scope], src)
 	request(b.Token, 403)
 	require.Equal(t, 3, calls)
+	pattern := Scope{7, 9, "back*"}
+	r.grants[pattern] = map[string]bool{"secret://prod/app/*?version=2": false}
+	request(b.Token, 200)
+	_, err = r.Prepare(t.Context(), scope, plan)
+	require.ErrorContains(t, err, "not authorized")
+	r.grants[pattern]["secret://prod/app/*?version=2"] = true
+	_, err = r.Prepare(t.Context(), scope, plan)
+	require.NoError(t, err)
+	delete(r.grants, pattern)
+	request(b.Token, 403)
 }

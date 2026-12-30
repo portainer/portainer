@@ -5439,6 +5439,12 @@ export type StacksecretsRemoveSecretRequest = {
   version: number;
 };
 
+export type StacksecretsRevokeRequest = {
+  grant?: StacksecretsAccess;
+  grants?: Array<StacksecretsAccess>;
+  revision: number;
+};
+
 export type StacksecretsRotateSecretRequest = {
   accessControl?: StacksecretAccessControl;
   reference: string;
@@ -13516,8 +13522,6 @@ export type KubernetesK8sIngressInfo2 = KubernetesK8sIngressInfo;
 export type KubernetesK8sSecretWriteRequest2 = KubernetesK8sSecretWriteRequest;
 
 export type KubernetesK8sServiceInfo2 = KubernetesK8sServiceInfo;
-
-export type StacksecretsGrantRequest2 = StacksecretsGrantRequest;
 
 export type StacksecretsProviderRequest2 = StacksecretsProviderRequest;
 
@@ -23129,7 +23133,7 @@ export type StackSecretGrantDeleteData = {
   /**
    * Request
    */
-  body: StacksecretsGrantRequest2;
+  body: StacksecretsRevokeRequest;
   path?: never;
   query?: never;
   url: '/stack-secrets/grants';
@@ -23172,7 +23176,7 @@ export type StackSecretGrantCreateData = {
   /**
    * Request
    */
-  body: StacksecretsGrantRequest2;
+  body: StacksecretsGrantRequest;
   path?: never;
   query?: never;
   url: '/stack-secrets/grants';
