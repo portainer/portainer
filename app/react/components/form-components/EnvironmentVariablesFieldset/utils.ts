@@ -5,7 +5,10 @@ import { EnvVar } from './types';
 export const KEY_REGEX = /(.+?)/.source;
 export const VALUE_REGEX = /(.*)?/.source;
 
-const KEY_VALUE_REGEX = new RegExp(`^(${KEY_REGEX})\\s*=(${VALUE_REGEX})$`);
+const KEY_VALUE_REGEX = new RegExp(
+  `^(${KEY_REGEX})\\s*=(${VALUE_REGEX})$`,
+  's'
+);
 const NEWLINES_REGEX = /\n|\r|\r\n/;
 
 export function parseDotEnvFile(src: string) {
