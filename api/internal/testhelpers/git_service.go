@@ -7,16 +7,18 @@ import (
 )
 
 type gitService struct {
-	cloneErr error
-	id       string
+	clone func(string) error
+	id    string
 }
 
 // NewGitService creates new mock for portainer.GitService.
 func NewGitService(cloneErr error, id string) portainer.GitService {
-	return &gitService{
-		cloneErr: cloneErr,
-		id:       id,
-	}
+	return NewGitServiceWithClone(id, func(string) error { return cloneErr })
+}
+
+// NewGitServiceWithClone lets tests populate the requested checkout.
+func NewGitServiceWithClone(id string, clone func(string) error) portainer.GitService {
+	return &gitService{id: id, clone: clone}
 }
 
 func (g *gitService) CloneRepository(
@@ -28,7 +30,7 @@ func (g *gitService) CloneRepository(
 	password string,
 	tlsSkipVerify bool,
 ) error {
-	return g.cloneErr
+	return g.clone(destination)
 }
 
 func (g *gitService) LatestCommitID(
