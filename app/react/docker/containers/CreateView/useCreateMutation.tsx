@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ContainerState } from 'docker-types';
 
 import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 import {
@@ -36,6 +37,7 @@ import { PortainerResponse } from '../../types';
 import { connectContainer } from '../../networks/queries/useConnectContainerMutation';
 import { ContainerListViewModel } from '../types';
 import { queryKeys } from '../queries/query-keys';
+import { inspectContainer } from '../queries/useContainerInspect';
 import { withAgentTargetHeader } from '../../proxy/queries/utils';
 import { buildDockerProxyUrl } from '../../proxy/queries/buildDockerProxyUrl';
 
@@ -160,9 +162,46 @@ async function replace({
     values.nodeName
   );
 
+  // The start request succeeding does not mean the new container stayed
+  // up. Check it before deleting the old container, so a replacement
+  // that exits right away does not take the working container with it.
+  const inspected = await inspectContainer(
+    environment.Id,
+    containerResponse.Id,
+    { nodeName: values.nodeName }
+  );
+  assertReplacementDidNotFail(inspected.State, oldContainer.Names[0]);
+
   await removeContainer(environment.Id, oldContainer.Id, {
     nodeName: oldContainer.NodeName,
   });
+}
+
+/**
+ * Throws when a replacement container has already failed, so the caller
+ * keeps the old container (renamed with the `-old` suffix) instead of
+ * removing it. A container that exited with code 0 is left alone, so
+ * one-shot jobs still replace as before.
+ */
+export function assertReplacementDidNotFail(
+  state: ContainerState | undefined,
+  oldContainerName: string
+) {
+  if (!state) {
+    return;
+  }
+
+  const failed =
+    (state.Status === 'exited' ||
+      state.Status === 'dead' ||
+      state.Status === 'restarting') &&
+    state.ExitCode !== 0;
+
+  if (failed) {
+    throw new PortainerError(
+      `The new container exited with code ${state.ExitCode} right after starting, so the old container was kept as ${oldContainerName}-old instead of being removed`
+    );
+  }
 }
 
 /**
