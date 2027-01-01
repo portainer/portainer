@@ -164,13 +164,16 @@ async function replace({
 
   // The start request succeeding does not mean the new container stayed
   // up. Check it before deleting the old container, so a replacement
-  // that exits right away does not take the working container with it.
+  // that is not running does not take the working container with it.
+  // This is a single inspect snapshot: a container that exits after the
+  // inspect but before the removal below can still slip through, which
+  // only a wait/healthcheck or a backend-side check could close.
   const inspected = await inspectContainer(
     environment.Id,
     containerResponse.Id,
     { nodeName: values.nodeName }
   );
-  assertReplacementDidNotFail(inspected.State, oldContainer.Names[0]);
+  assertReplacementIsRunning(inspected.State, oldContainer.Names[0]);
 
   await removeContainer(environment.Id, oldContainer.Id, {
     nodeName: oldContainer.NodeName,
@@ -178,30 +181,37 @@ async function replace({
 }
 
 /**
- * Throws when a replacement container has already failed, so the caller
- * keeps the old container (renamed with the `-old` suffix) instead of
- * removing it. A container that exited with code 0 is left alone, so
- * one-shot jobs still replace as before.
+ * Throws unless the replacement container is positively running, so the
+ * caller keeps the old container (renamed with the `-old` suffix) instead
+ * of removing it. A missing or unknown state, and every non-running
+ * status (created, paused, restarting, removing, exited, dead), keeps
+ * the old container: when in doubt, do not delete the working copy.
+ * That includes a replacement that exited with code 0, which may be a
+ * finished one-shot job; keeping the old container is the safe default
+ * until maintainers say exited-0 replacements should remove it as before.
  */
-export function assertReplacementDidNotFail(
+export function assertReplacementIsRunning(
   state: ContainerState | undefined,
   oldContainerName: string
 ) {
-  if (!state) {
+  if (state?.Status === 'running' && state.Running) {
     return;
   }
 
-  const failed =
-    (state.Status === 'exited' ||
-      state.Status === 'dead' ||
-      state.Status === 'restarting') &&
-    state.ExitCode !== 0;
-
-  if (failed) {
-    throw new PortainerError(
-      `The new container exited with code ${state.ExitCode} right after starting, so the old container was kept as ${oldContainerName}-old instead of being removed`
-    );
+  let detail: string;
+  if (!state) {
+    detail = 'could not be inspected (no state returned)';
+  } else if (state.Status === 'exited') {
+    detail = `exited with code ${state.ExitCode} right after starting`;
+  } else if (state.Status === 'dead') {
+    detail = `is dead (exit code ${state.ExitCode})`;
+  } else {
+    detail = `is not running (status: ${state.Status || 'unknown'})`;
   }
+
+  throw new PortainerError(
+    `The new container ${detail}, so the old container was kept as ${oldContainerName}-old instead of being removed`
+  );
 }
 
 /**
