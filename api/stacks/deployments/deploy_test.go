@@ -277,9 +277,10 @@ func Test_redeployWhenChanged_FailsWhenCannotClone(t *testing.T) {
 	require.NoError(t, err, "failed to create workflow")
 
 	err = store.Stack().Create(&portainer.Stack{
-		ID:         3,
-		CreatedBy:  "admin",
-		WorkflowID: wf.ID,
+		ID:          3,
+		CreatedBy:   "admin",
+		WorkflowID:  wf.ID,
+		ProjectPath: t.TempDir(),
 	})
 	require.NoError(t, err, "failed to create a test stack")
 
@@ -705,8 +706,9 @@ func Test_redeployWhenChanged_NonAdminRestrictedComposeIsNotDeployed(t *testing.
 	require.NoError(t, err)
 
 	projectPath := t.TempDir()
-	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte("services:\n  web:\n    image: alpine\n    privileged: true\n    volumes:\n      - /:/host\n"), 0o600)
-	require.NoError(t, err)
+	gitService := testhelpers.NewGitServiceWithClone("newHash", func(dst string) error {
+		return os.WriteFile(filesystem.JoinPaths(dst, "docker-compose.yml"), []byte("services:\n  web:\n    image: alpine\n    privileged: true\n    volumes:\n      - /:/host\n"), 0o600)
+	})
 
 	err = store.Stack().Create(&portainer.Stack{
 		ID:          9,
@@ -721,7 +723,7 @@ func Test_redeployWhenChanged_NonAdminRestrictedComposeIsNotDeployed(t *testing.
 
 	deployer := &recordingDeployer{}
 
-	err = RedeployWhenChanged(t.Context(), 9, deployer, store, testhelpers.NewGitService(nil, "newHash"), fileService)
+	err = RedeployWhenChanged(t.Context(), 9, deployer, store, gitService, fileService)
 	require.NoError(t, err)
 	require.False(t, deployer.composeDeployed.Load(), "a restricted compose file must not reach the deployer")
 

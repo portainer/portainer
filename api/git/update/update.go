@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -60,30 +61,20 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 		return false, newHash, nil
 	}
 
-	toDir := projectPath
+	clone := func(dst string) error {
+		return gitService.CloneRepository(ctx, dst, gitConfig.URL, gitConfig.ReferenceName, username, password, gitConfig.TLSSkipVerify)
+	}
+
 	if enableVersionFolder {
-		toDir = filesystem.JoinPaths(projectPath, newHash)
-	}
-
-	cloneParams := &cloneRepositoryParameters{
-		url:           gitConfig.URL,
-		ref:           gitConfig.ReferenceName,
-		toDir:         toDir,
-		tlsSkipVerify: gitConfig.TLSSkipVerify,
-	}
-	if gitConfig.Authentication != nil {
-		cloneParams.auth = &gitAuth{
-			username: username,
-			password: password,
+		dir := filesystem.JoinPaths(projectPath, newHash)
+		err = clone(dir)
+		if err != nil {
+			removeClone(dir)
 		}
+	} else {
+		err = cloneAndReplace(projectPath, clone)
 	}
-
-	if err := cloneGitRepository(ctx, gitService, cloneParams); err != nil {
-		if enableVersionFolder {
-			if removeErr := os.RemoveAll(toDir); removeErr != nil {
-				log.Warn().Err(removeErr).Str("dir", toDir).Msg("failed to remove partial clone directory")
-			}
-		}
+	if err != nil {
 		return false, "", errors.WithMessagef(err, "failed to do a fresh clone of %v", objId)
 	}
 
@@ -97,34 +88,55 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 	return true, newHash, nil
 }
 
-type cloneRepositoryParameters struct {
-	url   string
-	ref   string
-	toDir string
-	auth  *gitAuth
-	// tlsSkipVerify skips SSL verification when cloning the Git repository
-	tlsSkipVerify bool `example:"false"`
-}
-
-type gitAuth struct {
-	username string
-	password string
-}
-
-func cloneGitRepository(ctx context.Context, gitService portainer.GitService, cloneParams *cloneRepositoryParameters) error {
-	username, password := "", ""
-	if cloneParams.auth != nil {
-		username = cloneParams.auth.username
-		password = cloneParams.auth.password
+// Clone beside the live checkout so a failed clone leaves it intact and a
+// successful update drops files that no longer exist in Git.
+func cloneAndReplace(target string, clone func(string) error) error {
+	target = filepath.Clean(target)
+	parent := filepath.Dir(target)
+	if target == parent || filepath.Base(target) == ".." {
+		return errors.New("invalid git project path")
 	}
 
-	return gitService.CloneRepository(
-		ctx,
-		cloneParams.toDir,
-		cloneParams.url,
-		cloneParams.ref,
-		username,
-		password,
-		cloneParams.tlsSkipVerify,
-	)
+	staged, err := cloneToTmp(parent, clone)
+	if err != nil {
+		return err
+	}
+	defer removeClone(staged)
+
+	info, err := os.Lstat(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	mode := os.FileMode(0o755)
+	if info != nil {
+		if !info.IsDir() {
+			return errors.Errorf("git project path %q is not a directory", target)
+		}
+		mode = info.Mode().Perm()
+	}
+	if err := os.Chmod(staged, mode); err != nil {
+		return err
+	}
+	if info == nil {
+		return os.Rename(staged, target)
+	}
+
+	backup := target + "-" + filepath.Base(staged)
+	if err := os.Rename(target, backup); err != nil {
+		return err
+	}
+	if err := os.Rename(staged, target); err != nil {
+		if restoreErr := os.Rename(backup, target); restoreErr != nil {
+			return errors.Wrapf(err, "failed to restore %q from %q: %v", target, backup, restoreErr)
+		}
+		return err
+	}
+	removeClone(backup)
+	return nil
+}
+
+func removeClone(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		log.Warn().Err(err).Str("dir", dir).Msg("failed to remove git checkout")
+	}
 }
